@@ -305,3 +305,14 @@ func TestWatchStartsTheLivestreamWhenItTurnsIdle(t *testing.T) {
 		t.Errorf("livestream started %d times, want 2 (calls %v)", n, f.Calls())
 	}
 }
+
+func TestAdvertisedMatchesTheAppsUniqueID(t *testing.T) {
+	txt := []string{"device name=Google Pixel 9 Pro XL", "capabilities=cameraControl", "txtvers=1",
+		"unique id=0123456789abcdef0123456789abcdef", "path=/control/api/v1", "camera name=A"}
+	if !Advertised("0123456789abcdef0123456789abcdef")(txt) {
+		t.Errorf("the app's TXT doesn't match its unique id")
+	}
+	if Advertised("0000")(txt) {
+		t.Errorf("the app's TXT matches another unique id")
+	}
+}
