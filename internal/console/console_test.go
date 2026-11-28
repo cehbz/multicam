@@ -1061,7 +1061,6 @@ func TestThePictureIsPlayableOnceFramesFlow(t *testing.T) {
 
 func TestAFeedWithNoFrameFor2sIsNotPlayableUntilFramesResume(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		cam := newStills()
 		console, _, ch := phone(t, cam)
 		events := stream(t, console)
