@@ -31,6 +31,9 @@ const StatusIdle Status = "IDLE"
 type State struct {
 	Status   Status
 	Liveview bool
+	// Clip is the length of the current clip, its recordingTime, while the
+	// camera reports one; zero when it reports none.
+	Clip time.Duration
 }
 
 // Camera is one body, reached at its camera service endpoint. Its connections

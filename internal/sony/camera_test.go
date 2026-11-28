@@ -616,6 +616,90 @@ func TestWatchDeliversALiveviewAvailabilityChange(t *testing.T) {
 	}
 }
 
+// recordingTime is a getEvent result element reporting the clip's length in
+// seconds, -1 when no clip runs.
+func recordingTime(seconds int) map[string]any {
+	return map[string]any{"type": "recordingTime", "recordingTime": seconds}
+}
+
+func TestWatchDeliversTheClipTimeWhileRecording(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	ch, err := newCamera(t, fake).Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	for _, step := range []struct {
+		result []any
+		want   State
+	}{
+		{[]any{nil, cameraStatus("MovieRecording"), recordingTime(0)}, State{Status: "MovieRecording"}},
+		{[]any{recordingTime(1)}, State{Status: "MovieRecording", Clip: time.Second}},
+		{[]any{recordingTime(1783)}, State{Status: "MovieRecording", Clip: 1783 * time.Second}},
+		{[]any{cameraStatus("MovieWaitRecStop"), recordingTime(-1)}, State{Status: "MovieWaitRecStop"}},
+	} {
+		fake.PushResult(step.result...)
+		if got := receive(t, ch); got != step.want {
+			t.Errorf("after %v: state %+v, want %+v", step.result, got, step.want)
+		}
+	}
+}
+
+func TestStartRecordingWaitsForIdle(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	cam := newCamera(t, fake)
+	ch, err := cam.Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.Push("MovieRecording")
+	receive(t, ch)
+	fake.Push("MovieWaitRecStop")
+	receive(t, ch)
+	started := make(chan error, 1)
+	go func() { started <- cam.StartRecording(t.Context()) }()
+	time.Sleep(200 * time.Millisecond)
+	if slices.Contains(fake.Calls(), "startMovieRec@1.0") {
+		t.Fatal("startMovieRec sent while the body was stopping")
+	}
+	fake.Push("IDLE")
+	receive(t, ch)
+	select {
+	case err := <-started:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no start within 2 s of IDLE")
+	}
+}
+
+func TestAStartWaitingForIdleIsDroppedWhenItsCommandEnds(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	cam := newCamera(t, fake)
+	ch, err := cam.Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.Push("MovieSaving")
+	receive(t, ch)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := cam.StartRecording(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want context.DeadlineExceeded", err)
+	}
+	fake.Push("IDLE")
+	receive(t, ch)
+	if slices.Contains(fake.Calls(), "startMovieRec@1.0") {
+		t.Error("startMovieRec sent after its command ended")
+	}
+}
+
 func TestStartRecordingWaitsStartGapAfterAnIdleTransition(t *testing.T) {
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)

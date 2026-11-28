@@ -263,21 +263,22 @@ func TestSavedConnectedStartsConnected(t *testing.T) {
 	})
 }
 
-func TestSavedConnectedWithNoCameraAnsweringStartsDisconnected(t *testing.T) {
+func TestSavedConnectedWithNoCameraAnsweringStaysConnected(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		pending(t)
 		body, _, bl := linked("body")
 		bl.errs = []error{errors.New("cam2: not joined to DIRECT-x within 15s")}
 		state := saved(t, true)
 		console := New(t.Context(), []Named{body}, state)
 		synctest.Wait()
-		if connected, _ := state.Connected(); connected {
-			t.Error("saved state Connected, want Disconnected")
+		if connected, _ := state.Connected(); !connected {
+			t.Error("saved state Disconnected, want Connected: only the user's Disconnect saves it")
 		}
-		if _, leaves := bl.counts(); leaves != 1 {
-			t.Errorf("link left %d times, want once", leaves)
+		if _, leaves := bl.counts(); leaves != 0 {
+			t.Errorf("link left %d times, want never", leaves)
 		}
-		if server, cams := look(t, console); server != isDisconnected || cams != "body=off!" {
-			t.Errorf("server %+v, cameras %q; want Disconnected and the camera off with its error", server, cams)
+		if server, cams := look(t, console); server != isConnected || cams != "body=off!" {
+			t.Errorf("server %+v, cameras %q; want Connected and the camera off with its error", server, cams)
 		}
 	})
 }
@@ -352,30 +353,29 @@ func TestConnectGivesEachCameraOneTry(t *testing.T) {
 	})
 }
 
-func TestConnectWithNoCameraAnsweringLeavesTheServerDisconnected(t *testing.T) {
+func TestConnectWithNoCameraAnsweringStaysConnected(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a, af, al := linked("a")
-		al.errs = []error{nil}
+		pending(t)
+		a, _, al := linked("a")
+		al.errs = []error{errors.New("wlan1: not joined to DIRECT-a within 15s")}
 		b, bf := fed("b")
 		bf.failWatch(errors.New("event websocket: connection refused"))
-		af.failWatch(errors.New("getEvent: camera error 40401 (Camera Not Ready)"))
 		state := saved(t, false)
 		console := New(t.Context(), []Named{a, b}, state)
 		synctest.Wait()
 
 		rep := connect(t, console)
-		if rep.Connection != disconnected || rep.Error != "no camera answered" || summary(rep.Cameras) != "a=off! b=off!" {
-			t.Errorf("answer %+v, want Disconnected because no camera answered", rep)
+		if rep.Connection != connected || rep.Error != "no camera answered" || summary(rep.Cameras) != "a=off! b=off!" {
+			t.Errorf("answer %+v, want Connected, saying no camera answered", rep)
 		}
-		if connected, _ := state.Connected(); connected {
-			t.Error("saved state Connected, want Disconnected")
+		if connected, _ := state.Connected(); !connected {
+			t.Error("saved state Disconnected, want Connected")
 		}
-		if joins, leaves := al.counts(); joins != 1 || leaves != 2 || !al.last().closed.Load() {
-			t.Errorf("link: %d joins, %d leaves, watch closed %v; want it left after its join, its watch closed",
-				joins, leaves, al.last().closed.Load())
+		if joins, leaves := al.counts(); joins != 1 || leaves != 1 {
+			t.Errorf("link: %d joins, %d leaves; want one join and only the start's leave", joins, leaves)
 		}
-		if server, cams := look(t, console); server != isDisconnected || cams != "a=off! b=off!" {
-			t.Errorf("server %+v, cameras %q; want Disconnected, each camera with its error", server, cams)
+		if server, cams := look(t, console); server != isConnected || cams != "a=off! b=off!" {
+			t.Errorf("server %+v, cameras %q; want Connected, each camera with its error", server, cams)
 		}
 	})
 }
@@ -410,8 +410,9 @@ func TestConnectRetriesOnlyTheCamerasNotUp(t *testing.T) {
 	})
 }
 
-func TestConnectDuringAConnectAddsNothing(t *testing.T) {
+func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		pending(t)
 		hold := make(chan struct{})
 		a, af, al := linked("a")
 		al.hold = hold
@@ -422,17 +423,107 @@ func TestConnectDuringAConnectAddsNothing(t *testing.T) {
 		synctest.Wait()
 		second := post(console, "/connect")
 		synctest.Wait()
+		if len(second) == 0 {
+			t.Fatal("the second Connect, which started no try, has not answered")
+		}
+		if rep := connectAnswer(t, second); rep.Connection != connected || summary(rep.Cameras) != "a=connecting" {
+			t.Errorf("second answer %+v, want Connected with a still connecting", rep)
+		}
 		close(hold)
 		synctest.Wait()
 		af.watch(t, 0) <- Status{}
 		synctest.Wait()
-		for i, answer := range []<-chan *httptest.ResponseRecorder{first, second} {
-			if rep := connectAnswer(t, answer); rep.Connection != connected || summary(rep.Cameras) != "a=idle" {
-				t.Errorf("answer %d: %+v, want Connected with a up", i+1, rep)
-			}
+		if rep := connectAnswer(t, first); rep.Connection != connected || summary(rep.Cameras) != "a=idle" {
+			t.Errorf("first answer %+v, want Connected with a up", rep)
 		}
 		if joins, _ := al.counts(); joins != 1 || af.watches.Load() != 1 {
 			t.Errorf("%d joins, %d watches; want one try", joins, af.watches.Load())
+		}
+	})
+}
+
+func TestEachConnectTriesTheCamerasDownWhileAnotherWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pending(t)
+		phone, pf := fed("phone")
+		phone.Precondition = newAwaited("Blackmagic Camera") // never holds
+		body, bf, bl := linked("body")
+		bl.errs = []error{errors.New("wlan1: P2P-GROUP-FORMATION-FAILURE")}
+		console := New(t.Context(), []Named{phone, body}, saved(t, false))
+		synctest.Wait()
+
+		first := post(console, "/connect")
+		synctest.Wait()
+		if len(first) == 0 {
+			t.Fatal("Connect has not answered while its only live try waits for its precondition")
+		}
+		if rep := connectAnswer(t, first); rep.Connection != connected || summary(rep.Cameras) != "phone=connecting body=off!" {
+			t.Errorf("first answer %+v, want Connected, the phone waiting and the body off with its error", rep)
+		}
+		second := post(console, "/connect")
+		synctest.Wait()
+		bf.watch(t, 0) <- Status{}
+		synctest.Wait()
+		if rep := connectAnswer(t, second); summary(rep.Cameras) != "phone=connecting body=idle" {
+			t.Errorf("second answer %+v, want the body tried again and up, the phone still waiting", rep)
+		}
+		if joins, _ := bl.counts(); joins != 2 || pf.watches.Load() != 0 {
+			t.Errorf("body joined %d times, phone watched %d times; want the body tried twice, the phone not yet", joins, pf.watches.Load())
+		}
+	})
+}
+
+func TestATryWaitsForItsCamerasFirstReadWhileItsLinkHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pending(t)
+		body, bf, bl := linked("body")
+		bf.failWatch(errors.New("getEvent: context deadline exceeded"))
+		console := New(t.Context(), []Named{body}, saved(t, false))
+		events := stream(t, console)
+		synctest.Wait()
+
+		answer := post(console, "/connect")
+		synctest.Wait()
+		if len(answer) == 0 {
+			t.Fatal("Connect has not answered while its try waits for the camera")
+		}
+		if rep := connectAnswer(t, answer); summary(rep.Cameras) != "body=connecting" {
+			t.Errorf("answer %+v, want the body connecting", rep)
+		}
+		assertLatest(t, events,
+			`connection {"connection":"connected","connecting":false}`,
+			`{"name":"body","connection":"connecting","waiting":"the camera"}`)
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := bf.watches.Load(); n < 2 {
+			t.Errorf("%d reads in 10 minutes, want the read tried again", n)
+		}
+		if joins, leaves := bl.counts(); joins != 1 || leaves != 1 {
+			t.Errorf("link: %d joins, %d leaves; want the one join held", joins, leaves)
+		}
+		bf.watchErr.Store(nil)
+		bf.watch(t, time.Minute) <- Status{Recording: true}
+		synctest.Wait()
+		assertLatest(t, events, `{"name":"body","connection":"connected","recording":true}`)
+	})
+}
+
+func TestALinkLostWhileATryWaitsForItsCameraEndsTheTry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pending(t)
+		body, bf, bl := linked("body")
+		bf.failWatch(errors.New("getEvent: context deadline exceeded"))
+		console := New(t.Context(), []Named{body}, saved(t, false))
+		synctest.Wait()
+		connect(t, console)
+		bl.last().lose(errors.New("wlan1: lost DIRECT-a: CTRL-EVENT-DISCONNECTED"))
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if _, cams := look(t, console); cams != "body=off!" {
+			t.Errorf("cameras %q, want the body off with the link's error", cams)
+		}
+		if joins, _ := bl.counts(); joins != 1 {
+			t.Errorf("%d joins, want the failed try not repeated", joins)
 		}
 	})
 }

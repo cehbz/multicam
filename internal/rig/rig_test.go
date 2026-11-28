@@ -308,6 +308,76 @@ func TestSonyBodysPictureCanBePlayedWhileItListsStartLiveview(t *testing.T) {
 	}
 }
 
+func TestParseClipLimit(t *testing.T) {
+	pending(t)
+	tests := []struct {
+		name    string
+		text    string
+		want    []camera
+		wantErr string // part of the error; empty when the config is valid
+	}{
+		{
+			name: "Sony body with a clip limit",
+			text: "[[camera]]\nname = \"a\"\nkind = \"sony\"\nclip_limit = \"28m\"\n",
+			want: []camera{{"a", sonyBody{Endpoint: sony.DefaultEndpoint, ClipLimit: 28 * time.Minute}}},
+		},
+		{name: "clip limit that is not a duration", text: "[[camera]]\nname = \"a\"\nkind = \"sony\"\nclip_limit = \"half an hour\"\n", wantErr: `camera 1 (a): clip_limit "half an hour" is not a duration`},
+		{name: "a Blackmagic camera has no clip limit", text: "[[camera]]\nname = \"a\"\nkind = \"blackmagic\"\nid = \"b722\"\ninterface = \"wlan0\"\nclip_limit = \"28m\"\n", wantErr: `camera 1 (a): unknown key "clip_limit"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parse(tt.text)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("parse = %v, want an error containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(got.cameras, tt.want) {
+				t.Errorf("parse = %v, %v; want %v", got.cameras, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestTheExampleGivesEachSonyBodyAClipLimitOf28m(t *testing.T) {
+	pending(t)
+	text, err := os.ReadFile(exampleConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parse(string(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range got.cameras {
+		if b, ok := c.Kind.(sonyBody); ok && b.ClipLimit != 28*time.Minute {
+			t.Errorf("%s: clip limit %v, want 28m", c.Name, b.ClipLimit)
+		}
+	}
+}
+
+func TestSonyBodyCarriesItsClipLimitAndItsClipTime(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	cam, err := sonyBody{Endpoint: fake.Endpoint(), ClipLimit: 28 * time.Minute}.open("body", noKeeper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cam.ClipLimit != 28*time.Minute {
+		t.Errorf("clip limit %v, want 28m", cam.ClipLimit)
+	}
+	ch, err := cam.Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.PushResult(nil, map[string]any{"type": "cameraStatus", "cameraStatus": "MovieRecording"}, map[string]any{"type": "recordingTime", "recordingTime": 65})
+	if got, want := receive(t, ch), (console.Status{Recording: true, Clip: 65 * time.Second}); got != want {
+		t.Errorf("status %+v, want %+v", got, want)
+	}
+}
+
 func TestSonyBodyWatchFailureIsReturned(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close() // its address now refuses connections

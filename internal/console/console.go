@@ -71,6 +71,9 @@ func (s Streamed) Stream() string { return s.Path }
 type Status struct {
 	Recording bool
 	Picture   bool
+	// Clip is the length of the camera's current clip as the camera reports
+	// it; negative when it reports none.
+	Clip time.Duration
 }
 
 // Camera is what the console needs of a camera.
@@ -91,6 +94,9 @@ type Named struct {
 	Camera
 	Link         Link         // nil when the camera is reached without one
 	Precondition Precondition // nil when its try waits for nothing
+	// ClipLimit is a little below the clip length at which the camera ends a
+	// clip itself; zero when it has none, and then it is never restarted.
+	ClipLimit time.Duration
 }
 
 // Precondition is what must hold outside the server before a camera can be
