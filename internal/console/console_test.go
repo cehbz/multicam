@@ -91,6 +91,12 @@ func (f *scripted) watching() bool {
 
 func (f *scripted) StartRecording(context.Context) error {
 	f.starts.Add(1)
+	if f.startHold != nil {
+		<-f.startHold
+	}
+	if err := f.startFail.Load(); err != nil {
+		return *err
+	}
 	return f.startErr
 }
 
@@ -1365,8 +1371,24 @@ func TestEventsSendTheConnectionAndEveryCamerasStateThenEachChange(t *testing.T)
 		sch <- Status{}
 		fch <- Status{}
 		synctest.Wait()
-		assertLatest(t, events, `{"name":"front","connection":"connected","recording":false}`)
+		assertLatest(t, events, `{"name":"front","connection":"connected","recording":false,"error":"stopped by itself"}`)
 	})
+}
+
+// A connected camera's error, such as a stop by itself or a restart's
+// failure, shows on its tile.
+var connectedErrorText = regexp.MustCompile(`t\.fault = s\.error \|\|`)
+
+func TestScriptShowsAConnectedCamerasError(t *testing.T) {
+	pending(t)
+	cam, _ := fed("rx100m6")
+	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
+	if m == nil {
+		t.Fatal("page has no script")
+	}
+	if !connectedErrorText.MatchString(m[1]) {
+		t.Errorf("script does not show a connected camera's error: %q", m[1])
+	}
 }
 
 // A camera's state carries whether its picture can be played while it is
