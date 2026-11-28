@@ -426,12 +426,15 @@ func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
 		if rep := connectAnswer(t, second); rep.Connection != connected || summary(rep.Cameras) != "a=connecting" {
 			t.Errorf("second answer %+v, want Connected with a still connecting", rep)
 		}
+		if server, _ := look(t, console); !server.Connecting {
+			t.Errorf("server %+v once the second Connect answered, want still connecting while the first's try runs", server)
+		}
 		close(hold)
 		synctest.Wait()
 		af.watch(t, 0) <- Status{}
 		synctest.Wait()
-		if rep := connectAnswer(t, first); rep.Connection != connected || summary(rep.Cameras) != "a=idle" {
-			t.Errorf("first answer %+v, want Connected with a up", rep)
+		if rep := connectAnswer(t, first); rep.Connection != connected || rep.Error != "" || summary(rep.Cameras) != "a=idle" {
+			t.Errorf("first answer %+v, want Connected with a up and no error", rep)
 		}
 		if joins, _ := al.counts(); joins != 1 || af.watches.Load() != 1 {
 			t.Errorf("%d joins, %d watches; want one try", joins, af.watches.Load())
