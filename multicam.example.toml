@@ -25,13 +25,16 @@ path = "/data/local/tmp/mc/mtx/mediamtx"
 # body), its route in a routing table of its own. endpoint is optional and
 # defaults to the bodies' fixed camera service. start_gap is how long a start
 # waits after the body reports IDLE: the RX100M6 refuses one sooner than 3 s
-# after a stop.
+# after a stop. clip_limit is a little below the length at which the body ends
+# a clip itself in the format it records unattended sessions in (1080p for the
+# RX100M6); the console ends the clip there and starts another.
 [[camera]]
 name = "rx10m4"
 kind = "sony"
 interface = "wlan1"
 network = "DIRECT-xxxx:DSC-RX10M4"
 password = "password"
+clip_limit = "28m"
 
 [[camera]]
 name = "rx100m6"
@@ -40,6 +43,7 @@ interface = "cam2"
 network = "DIRECT-xxxx:DSC-RX100M6"
 password = "password"
 start_gap = "3s"
+clip_limit = "28m"
 
 # The Pixel 9, driven through Blackmagic Camera's HTTP server on the home
 # LAN, found over mDNS on interface by id, the app's unique id (the
