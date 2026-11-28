@@ -1509,6 +1509,7 @@ func TestEventsKeepTheStreamAliveEvery15s(t *testing.T) {
 }
 
 func TestStartAllStartsTheCamerasNotRecording(t *testing.T) {
+	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		front, f := fed("front")
 		side, s := fed("side")
@@ -1521,11 +1522,11 @@ func TestStartAllStartsTheCamerasNotRecording(t *testing.T) {
 		synctest.Wait()
 
 		states := ask(t, console, http.MethodPost, "/start")
-		if got, want := summary(states), "front=recording side=idle gone=off!"; got != want {
+		if got, want := summary(states[:2]), "front=recording side=idle"; got != want {
 			t.Errorf("report %q, want %q", got, want)
 		}
-		if states[2].Error != "not connected" {
-			t.Errorf("camera not connected: error %q, want not connected", states[2].Error)
+		if states[2].Connection == connected || states[2].Error != "starts when connected" {
+			t.Errorf("camera not connected: %+v, want not connected with error starts when connected", states[2])
 		}
 		if f.starts.Load() != 0 || s.starts.Load() != 1 || g.starts.Load() != 0 {
 			t.Errorf("starts: front %d, side %d, gone %d; want only the connected camera not recording started",
@@ -1534,7 +1535,7 @@ func TestStartAllStartsTheCamerasNotRecording(t *testing.T) {
 		// The side camera's change is reported once it arrives.
 		sch <- Status{Recording: true}
 		synctest.Wait()
-		if got, want := summary(ask(t, console, http.MethodPost, "/start")), "front=recording side=recording gone=off!"; got != want {
+		if got, want := summary(ask(t, console, http.MethodPost, "/start")[:2]), "front=recording side=recording"; got != want {
 			t.Errorf("report %q, want %q", got, want)
 		}
 		if s.starts.Load() != 1 {
@@ -1625,6 +1626,73 @@ func TestOneCamerasCommand(t *testing.T) {
 			if rec.Code != http.StatusNotFound {
 				t.Errorf("POST %s: status %d, want 404", target, rec.Code)
 			}
+		}
+	})
+}
+
+func TestAStartToACameraWhoseTryWaitsStartsItOnceItComesUp(t *testing.T) {
+	pending(t)
+	synctest.Test(t, func(t *testing.T) {
+		cam, f := fed("phone")
+		p := newAwaited("Blackmagic Camera")
+		cam.Precondition = p
+		console := New(t.Context(), []Named{cam}, saved(t, true))
+		synctest.Wait()
+		states := ask(t, console, http.MethodPost, "/phone/start")
+		if states[0].Error != "starts when connected" {
+			t.Errorf("answer %+v, want the error starts when connected", states[0])
+		}
+		if s := tile(t, console, "phone"); s.Error != "starts when connected" {
+			t.Errorf("tile %+v, want the error starts when connected", s)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if s := tile(t, console, "phone"); s.Error != "starts when connected" {
+			t.Errorf("tile %+v an hour later, still waiting; want the error starts when connected", s)
+		}
+		close(p.holds)
+		synctest.Wait()
+		f.watch(t, 0) <- Status{}
+		synctest.Wait()
+		if n := f.starts.Load(); n != 1 {
+			t.Errorf("%d starts, want it started once it came up idle", n)
+		}
+		if s := tile(t, console, "phone"); s.Connection != connected || s.Error == "starts when connected" {
+			t.Errorf("tile %+v once up, want connected without starts when connected", s)
+		}
+	})
+}
+
+func TestAStartToACameraDownAfterAFailedTryGivesItATryAndStartsIt(t *testing.T) {
+	pending(t)
+	synctest.Test(t, func(t *testing.T) {
+		cam, f := fed("body")
+		f.failWatch(errors.New("getEvent: connection refused"))
+		console := New(t.Context(), []Named{cam}, saved(t, true))
+		synctest.Wait()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if n := f.watches.Load(); n != 1 {
+			t.Fatalf("%d tries in the hour after the failed one, want none: its intent is not recording", n)
+		}
+		f.watchErr.Store(nil)
+		answer := post(console, "/body/start")
+		synctest.Wait()
+		if len(answer) == 0 {
+			t.Fatal("the start has not answered while the body's try runs")
+		}
+		var r report
+		decode(t, <-answer, &r)
+		if r.Cameras[0].Error != "starts when connected" {
+			t.Errorf("answer %+v, want the error starts when connected", r.Cameras[0])
+		}
+		if n := f.watches.Load(); n != 2 {
+			t.Fatalf("%d tries, want one given by the start", n)
+		}
+		f.watch(t, 0) <- Status{}
+		synctest.Wait()
+		if n := f.starts.Load(); n != 1 {
+			t.Errorf("%d starts, want it started once it came up idle", n)
 		}
 	})
 }
