@@ -3,14 +3,15 @@
 Design and findings: KB node `projects/multicam.md`.
 
 ## Stories, in order
-0. Heat resume for the RX100M6: after a heat stop the body is resumed
-   after a cool-down predicted from past cycles and the room's
-   temperature (decisions in the KB node). First a 4K run of the RX100M6
-   to its heat stop with the logger on, for the signal the body gives at
-   a heat stop (`cameraStatus` `Error`, `continuousError` `Overheating
-   Warning` with `isContinued: true`, or another), whether it stays on,
-   and its exact 4K stop time; and whether the Pixel 3 XL can give the
-   room's temperature.
+0. A 1080p heat run of each Sony body under the rig's lights, to the
+   body's own stop, with the logger on: the clip length at the stop sets
+   that body's `clip_limit`, and every heat warning the body reports
+   before it stops (`cameraStatus` `Error`, `continuousError`
+   `Overheating Warning`, or another) is recorded as a candidate heat
+   signal; whether it stays on after a heat stop. Then heat resume: after
+   a heat stop the body is resumed after a cool-down predicted from past
+   cycles and the room's temperature (decisions in the KB node); whether
+   the Pixel 3 XL can give the room's temperature.
 1. Two-hour soak with all three cameras on their session power: link
    drops, heat, and whether the RX10M4 ends a clip before its 28m limit
    at the rig's 28-30 °C.
@@ -50,6 +51,8 @@ Design and findings: KB node `projects/multicam.md`.
     `P2P-GROUP-FORMATION-FAILURE`. A body whose intent is recording is
     tried again on a backoff up to 2 min and started once awake; any other
     stays Disconnected until Connect again or a start to it.
+12. A 4K heat and clip-length run of the RX100M6, as story 0; then a
+    clip limit per format if 4K is to be restarted at its stop.
 
 Regroup after these. Candidates:
 - A parked format and a recording format per camera, switched at Start and
