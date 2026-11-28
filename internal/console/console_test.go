@@ -1377,7 +1377,7 @@ func TestEventsSendTheConnectionAndEveryCamerasStateThenEachChange(t *testing.T)
 
 // A connected camera's error, such as a stop by itself or a restart's
 // failure, shows on its tile.
-var connectedErrorText = regexp.MustCompile(`t\.fault = s\.error \|\|`)
+var connectedErrorText = regexp.MustCompile(`t\.fault = \[s\.error, `)
 
 func TestScriptShowsAConnectedCamerasError(t *testing.T) {
 	cam, _ := fed("rx100m6")

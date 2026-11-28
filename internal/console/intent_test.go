@@ -162,6 +162,41 @@ func TestARestartThatFailsIsTriedAgainEvery15s(t *testing.T) {
 	})
 }
 
+func TestAStartFromThePageThatIsRefusedIsTriedAgainEvery15s(t *testing.T) {
+	pending(t)
+	synctest.Test(t, func(t *testing.T) {
+		console, f, ch, _ := limited(t, clipLimit)
+		refused := errors.New("startMovieRec: camera error 1 (Any)")
+		f.startFail.Store(&refused)
+		<-post(console, "/body/start")
+		if n := f.starts.Load(); n != 1 {
+			t.Fatalf("%d starts, want the console's", n)
+		}
+		time.Sleep(14 * time.Second)
+		synctest.Wait()
+		if n := f.starts.Load(); n != 1 {
+			t.Errorf("%d starts 14 s after the refusal, want no new one yet", n)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if n := f.starts.Load(); n != 2 {
+			t.Errorf("%d starts 16 s after the refusal, want it tried again", n)
+		}
+		f.startFail.Store(nil)
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if n := f.starts.Load(); n != 3 {
+			t.Errorf("%d starts, want it tried again", n)
+		}
+		send(ch, Status{Recording: true, Clip: 0})
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := f.starts.Load(); n != 3 {
+			t.Errorf("%d starts, want none once the body records", n)
+		}
+	})
+}
+
 func TestARestartDueHoldsAcrossADrop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		console, f, ch, _ := limited(t, clipLimit)
