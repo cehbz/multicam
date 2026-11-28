@@ -409,6 +409,7 @@ func TestConnectRetriesOnlyTheCamerasNotUp(t *testing.T) {
 }
 
 func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
+	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
 		a, af, al := linked("a")
@@ -423,8 +424,8 @@ func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
 		if len(second) == 0 {
 			t.Fatal("the second Connect, which started no try, has not answered")
 		}
-		if rep := connectAnswer(t, second); rep.Connection != connected || summary(rep.Cameras) != "a=connecting" {
-			t.Errorf("second answer %+v, want Connected with a still connecting", rep)
+		if rep := connectAnswer(t, second); rep.Connection != connected || rep.Error != "" || summary(rep.Cameras) != "a=connecting" {
+			t.Errorf("second answer %+v, want Connected with a still connecting and no error", rep)
 		}
 		if server, _ := look(t, console); !server.Connecting {
 			t.Errorf("server %+v once the second Connect answered, want still connecting while the first's try runs", server)
@@ -654,15 +655,15 @@ func TestAWatchThatEndsGetsOneTryToComeBack(t *testing.T) {
 		console := New(t.Context(), []Named{b}, saved(t, true))
 		synctest.Wait()
 		ch := bf.watch(t, 0)
-		ch <- Status{Recording: true}
+		ch <- Status{}
 		synctest.Wait()
 
 		close(ch)
 		synctest.Wait()
 		ch = bf.watch(t, 0)
-		ch <- Status{Recording: true}
+		ch <- Status{}
 		synctest.Wait()
-		if _, cams := look(t, console); cams != "b=recording" {
+		if _, cams := look(t, console); cams != "b=idle" {
 			t.Errorf("cameras %q, want b back up", cams)
 		}
 

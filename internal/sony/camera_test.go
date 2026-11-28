@@ -746,7 +746,7 @@ func TestStartRecordingWaitsStartGapAfterAnIdleTransition(t *testing.T) {
 	}
 }
 
-func TestStartRecordingWithoutAnIdleTransitionDoesNotWait(t *testing.T) {
+func TestStartRecordingAGapAfterTheFirstReadOfIdleDoesNotWait(t *testing.T) {
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)
 	cam.StartGap = time.Second
@@ -755,12 +755,39 @@ func TestStartRecordingWithoutAnIdleTransitionDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	receive(t, ch)
+	time.Sleep(cam.StartGap)
 	start := time.Now()
 	if err := cam.StartRecording(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := time.Since(start); got > cam.StartGap/2 {
 		t.Errorf("StartRecording took %v, want no wait", got)
+	}
+}
+
+func TestStartRecordingWaitsStartGapAfterTheWatchsFirstReadOfIdle(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	cam := newCamera(t, fake)
+	cam.StartGap = 400 * time.Millisecond
+	before := time.Now()
+	ch, err := cam.Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := receive(t, ch).Status; got != StatusIdle {
+		t.Fatalf("first read %q, want IDLE", got)
+	}
+	time.Sleep(cam.StartGap / 2)
+	start := time.Now()
+	if err := cam.StartRecording(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Since(before); got < cam.StartGap {
+		t.Errorf("startMovieRec sent %v after the watch started, want at least the gap, %v, after its first read", got, cam.StartGap)
+	}
+	if got := time.Since(start); got > cam.StartGap*3/4 {
+		t.Errorf("the start, half a gap after the first read, took %v; want the rest of the gap, timed from the read", got)
 	}
 }
 
