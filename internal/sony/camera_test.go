@@ -646,6 +646,26 @@ func TestWatchDeliversTheClipTimeWhileRecording(t *testing.T) {
 	}
 }
 
+// A long-poll answer carries only what changed: one without recordingTime
+// keeps the clip time.
+func TestWatchKeepsTheClipTimeAcrossAnswersWithoutIt(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	ch, err := newCamera(t, fake).Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.PushResult(cameraStatus("MovieRecording"), recordingTime(65))
+	if got, want := receive(t, ch), (State{Status: "MovieRecording", Clip: 65 * time.Second}); got != want {
+		t.Errorf("state %+v, want %+v", got, want)
+	}
+	fake.PushResult(availableApiList("getEvent", "startLiveview", "stopLiveview"))
+	if got, want := receive(t, ch), (State{Status: "MovieRecording", Liveview: true, Clip: 65 * time.Second}); got != want {
+		t.Errorf("after an answer without recordingTime: state %+v, want %+v", got, want)
+	}
+}
+
 func TestStartRecordingWaitsForIdle(t *testing.T) {
 	pending(t)
 	fake := sonytest.NewCamera(t)
@@ -745,6 +765,35 @@ func TestStartRecordingWithoutAnIdleTransitionDoesNotWait(t *testing.T) {
 	}
 	if got := time.Since(start); got > cam.StartGap/2 {
 		t.Errorf("StartRecording took %v, want no wait", got)
+	}
+}
+
+func TestAStartWaitingForIdleFailsWhenItsWatchEnds(t *testing.T) {
+	pending(t)
+	fake := sonytest.NewCamera(t)
+	cam := newCamera(t, fake)
+	watch, end := context.WithCancel(t.Context())
+	ch, err := cam.Watch(watch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.Push("MovieSaving")
+	receive(t, ch)
+	started := make(chan error, 1)
+	go func() { started <- cam.StartRecording(t.Context()) }()
+	time.Sleep(100 * time.Millisecond)
+	end()
+	select {
+	case err := <-started:
+		if err == nil {
+			t.Error("the start succeeded after its watch ended, want an error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the start still waits 2 s after its watch ended")
+	}
+	if slices.Contains(fake.Calls(), "startMovieRec@1.0") {
+		t.Error("startMovieRec sent to a body last seen saving")
 	}
 }
 
