@@ -97,6 +97,7 @@ type sonyBody struct {
 	Interface string
 	Endpoint  string
 	StartGap  time.Duration
+	ClipLimit time.Duration
 	Network   string
 	Password  string
 	Table     int

@@ -36,8 +36,12 @@ type scripted struct {
 	watches  atomic.Int32          // Watch calls
 	startErr error
 	stopErr  error
-	starts   atomic.Int32
-	stops    atomic.Int32
+	// startFail, when set, fails StartRecording; startHold, when set, holds
+	// it until closed.
+	startFail atomic.Pointer[error]
+	startHold chan struct{}
+	starts    atomic.Int32
+	stops     atomic.Int32
 
 	mu   sync.Mutex
 	ctxs []context.Context // each successful Watch's context
@@ -1052,6 +1056,36 @@ func TestThePictureIsPlayableOnceFramesFlow(t *testing.T) {
 		ch <- Status{Recording: true}
 		synctest.Wait()
 		assertLatest(t, events, `{"name":"phone","connection":"connected","recording":true,"picture":true}`)
+	})
+}
+
+func TestAFeedWithNoFrameFor2sIsNotPlayableUntilFramesResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pending(t)
+		cam := newStills()
+		console, _, ch := phone(t, cam)
+		events := stream(t, console)
+		synctest.Wait()
+		ch <- Status{Picture: true}
+		synctest.Wait()
+		cam.show(t, "screen 1")
+		assertLatest(t, events,
+			`connection {"connection":"connected","connecting":false}`,
+			`{"name":"phone","connection":"connected","recording":false,"picture":true}`)
+
+		time.Sleep(1500 * time.Millisecond)
+		synctest.Wait()
+		if len(events) != 0 {
+			t.Errorf("an event 1.5 s after the last frame: %q; want the picture still playable", <-events)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assertLatest(t, events, `{"name":"phone","connection":"connected","recording":false}`)
+		if n := cam.closes.Load(); n != 0 {
+			t.Errorf("session closed %d times, want the stalled feed left running", n)
+		}
+		cam.show(t, "screen 2")
+		assertLatest(t, events, `{"name":"phone","connection":"connected","recording":false,"picture":true}`)
 	})
 }
 
