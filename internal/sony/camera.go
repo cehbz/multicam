@@ -46,6 +46,10 @@ type Camera struct {
 	// sent (the RX100M6 ignores a start within 3 s of it). Zero sends at once.
 	StartGap time.Duration
 
+	// Log is where the camera logs, such as the error that ends a Watch.
+	// Nil logs to slog's default logger.
+	Log *slog.Logger
+
 	rpc    *Client
 	events *Client      // Watch's long polls, held by the camera up to 120 s
 	stream *http.Client // liveview streams: no time limit
@@ -257,6 +261,7 @@ func (c *Camera) Watch(ctx context.Context) (<-chan State, error) {
 			case errorCode(err) == 2:
 				continue
 			case err != nil:
+				c.log().Warn("watch ended", "err", err)
 				return
 			}
 			next := cur.update(ev)
@@ -273,6 +278,14 @@ func (c *Camera) Watch(ctx context.Context) (<-chan State, error) {
 		}
 	}()
 	return ch, nil
+}
+
+// log is the camera's Log, slog's default logger when it has none.
+func (c *Camera) log() *slog.Logger {
+	if c.Log == nil {
+		return slog.Default()
+	}
+	return c.Log
 }
 
 // whenReady is the getEvent of a camera that was not ready, read once a long

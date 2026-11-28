@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"os"
@@ -111,6 +112,7 @@ func (b sonyBody) open(name string, keeper func() (*link.Keeper, error)) (consol
 		return console.Named{}, err
 	}
 	cam.StartGap = b.StartGap
+	cam.Log = slog.With("camera", name)
 	named := console.Named{Name: name, ClipLimit: b.ClipLimit, Picture: console.Relay(cam), Camera: sonyCamera{cam}}
 	if b.Interface != "" {
 		k, err := keeper()

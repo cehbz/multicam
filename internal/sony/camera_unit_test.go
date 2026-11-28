@@ -1,7 +1,10 @@
 package sony
 
 import (
+	"bytes"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,5 +43,25 @@ func TestAWatchedStartWhileNotIdleWaitsForIdleThenTheGap(t *testing.T) {
 	}
 	if !slices.Contains(fake.Calls(), "startMovieRec@1.0") {
 		t.Error("startMovieRec never sent")
+	}
+}
+
+// The error that ends a watch is logged, since the watch's channel closing
+// carries no reason.
+func TestAWatchEndedByAFailedPollLogsItsError(t *testing.T) {
+	fake := sonytest.NewCamera(t)
+	cam := newCamera(t, fake)
+	var buf bytes.Buffer
+	cam.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	ch, err := cam.Watch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, ch)
+	fake.PushError(40401, "Camera Not Ready")
+	for range ch {
+	}
+	if got := buf.String(); !strings.Contains(got, "watch ended") || !strings.Contains(got, "40401") {
+		t.Errorf("log %q, want the watch's end with the camera's error 40401", got)
 	}
 }
