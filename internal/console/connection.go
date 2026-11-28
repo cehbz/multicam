@@ -587,6 +587,9 @@ func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
 		return
 	}
 	up := cc.phase == connected
+	if !up {
+		cc.restart.firstRead()
+	}
 	due := cc.restart.see(st, time.Now())
 	cc.status = st
 	if r, ok := cc.Picture.(Relayed); ok && st.Picture && cc.feed == nil {

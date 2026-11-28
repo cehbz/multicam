@@ -292,8 +292,9 @@ func (c *console) subscribe() (<-chan struct{}, func()) {
 // record makes recording the intent of every camera of cams, ending any
 // restart due, then starts, or stops, every connected one whose last known
 // state is not recording, or is, and reports their last known states
-// afterwards. A camera whose restart's start is in flight is commanded once
-// that start is answered, as recording when it succeeded. A camera not
+// afterwards. A camera whose start from its intent is in flight is commanded
+// once that start is answered, as recording when it succeeded: a start then
+// needs nothing more, and a stop is sent. A camera not
 // connected is not commanded and carries the error "not connected". All are
 // commanded at the same moment and each answers for itself, so a report
 // takes as long as its slowest camera. A camera that fails or refuses

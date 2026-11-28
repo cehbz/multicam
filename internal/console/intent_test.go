@@ -400,7 +400,6 @@ func TestAStopToACameraDownEndsItsTries(t *testing.T) {
 }
 
 func TestACameraStartedAtItsOwnButtonIsStartedAgainAtItsClipLimit(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		_, f, ch, _ := limited(t, clipLimit)
 		runClip(ch, 27*time.Minute+59*time.Second)
@@ -413,7 +412,6 @@ func TestACameraStartedAtItsOwnButtonIsStartedAgainAtItsClipLimit(t *testing.T) 
 }
 
 func TestACameraStoppedWhileDownThatStopsOnceBackShowsNoError(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		body, f, _ := linked("body")
 		console := New(t.Context(), []Named{body}, saved(t, true))
