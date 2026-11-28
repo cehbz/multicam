@@ -16,11 +16,11 @@ A Go server, built without cgo for Android on arm64, runs as root on the bridge 
 
 ## How it differs
 
-The alternative it replaces is running each camera by hand. Against the other ways looked at: OpenMemories Tweak lifts Sony's clip limit on the body itself, but it needs the PMCA app platform, which neither body has. A travel router per camera, or a single-board computer or the phone with USB Wi-Fi dongles, would bridge the cameras' own networks with extra hardware; multicam carries all three links on the bridge phone's internal radio. Driving the Pixel 9 over adb, with scrcpy for its screen and a key event for its camera app's record toggle, gives neither a discrete start and stop nor the recording state; Blackmagic Camera's REST API and livestream give both, and the picture.
+The alternative it replaces is running each camera by hand. Against the other ways looked at: OpenMemories Tweak lifts Sony's clip limit on the body itself, but it needs the PMCA app platform, which neither body has; multicam instead starts a clip again when a body ends one at its clip limit. A travel router per camera, or a single-board computer or the phone with USB Wi-Fi dongles, would bridge the cameras' own networks with extra hardware; multicam carries all three links on the bridge phone's internal radio. Driving the Pixel 9 over adb, with scrcpy for its screen and a key event for its camera app's record toggle, gives neither a discrete start and stop nor the recording state; Blackmagic Camera's REST API and livestream give both, and the picture.
 
 ## What it doesn't do
 
-It starts and stops recording and shows the pictures; exposure, focus and zoom aren't controlled yet. The Pixel 9 is a camera only while Blackmagic Camera is open and in front on it. A Sony body that stops a clip at its length limit isn't started again. Disconnect leaves the cameras recording. Camera links and the Pixel 9's livestream need Linux, so on another system the server drives only a Sony body the system already routes to.
+It starts and stops recording and shows the pictures; exposure, focus and zoom aren't controlled yet. The Pixel 9 is a camera only while Blackmagic Camera is open and in front on it. A camera that stops short of its clip limit, ended by the body or by its own button, stays stopped, its tile saying it stopped by itself. Disconnect leaves the cameras recording. Camera links and the Pixel 9's livestream need Linux, so on another system the server drives only a Sony body the system already routes to.
 
 ## More
 
