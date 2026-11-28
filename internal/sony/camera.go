@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"runtime"
@@ -299,8 +300,11 @@ func (s State) update(ev *Event) State {
 	}
 	if raw, ok := ev.Types["recordingTime"]; ok {
 		var v struct{ RecordingTime int }
-		json.Unmarshal(raw, &v)
-		s.Clip = time.Duration(max(v.RecordingTime, 0)) * time.Second
+		if err := json.Unmarshal(raw, &v); err != nil {
+			slog.Warn("recordingTime element malformed", "element", string(raw), "err", err)
+		} else {
+			s.Clip = time.Duration(max(v.RecordingTime, 0)) * time.Second
+		}
 	}
 	if _, listed := ev.Types["availableApiList"]; listed {
 		s.Liveview = slices.Contains(ev.APINames, "startLiveview")

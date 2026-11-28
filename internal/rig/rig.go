@@ -90,8 +90,9 @@ const firstTable = 2001
 // body's network name and password, which a body on an interface needs, its
 // camera service endpoint (sony.DefaultEndpoint when left out) and the gap a
 // start keeps after the body reports IDLE (start_gap, a duration; none when
-// left out) and the clip length at which the console ends and restarts a
-// clip (clip_limit, a duration; zero, never restarted, when left out). Its link's route is in Table, one per body on an interface, and
+// left out) and the clip length at which the body ends a clip itself and the
+// console starts another (clip_limit, a duration; zero, never restarted, when
+// left out). Its link's route is in Table, one per body on an interface, and
 // a try of a body on an interface waits for the phone's Wi-Fi radio. The
 // console relays its liveview.
 type sonyBody struct {
