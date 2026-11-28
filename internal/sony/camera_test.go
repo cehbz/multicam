@@ -623,7 +623,6 @@ func recordingTime(seconds int) map[string]any {
 }
 
 func TestWatchDeliversTheClipTimeWhileRecording(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	ch, err := newCamera(t, fake).Watch(t.Context())
 	if err != nil {
@@ -649,7 +648,6 @@ func TestWatchDeliversTheClipTimeWhileRecording(t *testing.T) {
 // A long-poll answer carries only what changed: one without recordingTime
 // keeps the clip time.
 func TestWatchKeepsTheClipTimeAcrossAnswersWithoutIt(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	ch, err := newCamera(t, fake).Watch(t.Context())
 	if err != nil {
@@ -667,7 +665,6 @@ func TestWatchKeepsTheClipTimeAcrossAnswersWithoutIt(t *testing.T) {
 }
 
 func TestStartRecordingWaitsForIdle(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)
 	ch, err := cam.Watch(t.Context())
@@ -698,7 +695,6 @@ func TestStartRecordingWaitsForIdle(t *testing.T) {
 }
 
 func TestAStartWaitingForIdleIsDroppedWhenItsCommandEnds(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)
 	ch, err := cam.Watch(t.Context())
@@ -769,7 +765,6 @@ func TestStartRecordingWithoutAnIdleTransitionDoesNotWait(t *testing.T) {
 }
 
 func TestAStartWaitingForIdleFailsWhenItsWatchEnds(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)
 	watch, end := context.WithCancel(t.Context())
