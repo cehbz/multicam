@@ -27,7 +27,7 @@ path = "/data/local/tmp/mc/mtx/mediamtx"
 # waits after the body reports IDLE: the RX100M6 refuses one sooner than 3 s
 # after a stop. clip_limit is a little below the length at which the body ends
 # a clip itself in the format it records unattended sessions in (1080p for the
-# RX100M6); the console ends the clip there and starts another.
+# RX100M6); the console starts another clip when the body ends one at its limit.
 [[camera]]
 name = "rx10m4"
 kind = "sony"

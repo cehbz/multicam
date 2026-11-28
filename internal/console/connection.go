@@ -115,12 +115,13 @@ type connection struct {
 	// once collide on the radio.
 	joins chan struct{}
 
-	mu        sync.Mutex
-	connected bool
-	session   context.Context // the cameras' connections run under it while Connected
-	end       context.CancelFunc
-	attempts  map[*attempt]struct{} // the running Connects; a Disconnect ends them all
-	leaving   chan struct{}         // closed once the running Disconnect has left the links
+	mu         sync.Mutex
+	connected  bool
+	session    context.Context // the cameras' connections run under it while Connected
+	end        context.CancelFunc
+	attempts   map[*attempt]struct{} // the running Connects; a Disconnect ends them all
+	attemptSeq uint64                // the last attempt's id
+	leaving    chan struct{}         // closed once the running Disconnect has left the links
 }
 
 // cameraConn is one camera's connection.
@@ -136,7 +137,7 @@ type cameraConn struct {
 }
 
 // attempt is a running Connect.
-type attempt struct{}
+type attempt struct{ id uint64 } // id: a zero-size value could share one address
 
 func newConnection(base context.Context, board *console, saved StateFile) *connection {
 	n := &connection{board: board, saved: saved, base: base, joins: make(chan struct{}, 1), attempts: map[*attempt]struct{}{}}
@@ -168,8 +169,9 @@ func (n *connection) restore() {
 // every running Connect. The Connect runs on when ctx ends, without
 // reporting.
 func (n *connection) Connect(ctx context.Context) connectReport {
-	a := &attempt{}
 	n.mu.Lock()
+	n.attemptSeq++
+	a := &attempt{id: n.attemptSeq}
 	n.attempts[a] = struct{}{}
 	n.show()
 	n.mu.Unlock()
