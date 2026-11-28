@@ -95,11 +95,11 @@ const server = {connected: false, intent: null, asked: 0};
 // or answers, else the server's connection.
 function connected() { return server.intent ?? server.connected; }
 
-// A tile's state: its camera's connection, and as its error, when not
-// connected, the try's error, what the try waits for or the connection; the
-// camera's last known recording status; what the last tap asked for while
-// the camera has yet to agree (null otherwise); the refusal of its last
-// command; and its picture: whether the camera's state says it can be
+// A tile's state: its camera's connection, and as its error the camera's
+// error and, when not connected, what the try waits for or the connection;
+// the camera's last known recording status; what the last tap asked for
+// while the camera has yet to agree (null otherwise); the refusal of its
+// last command to the camera connected; and its picture: whether the camera's state says it can be
 // played, the running request (null when none) and whether it failed.
 const tiles = new Map();
 for (const el of document.querySelectorAll('.tile')) {
@@ -137,10 +137,11 @@ function draw() {
 
 // command makes recording the intent of the tiles ts, shows it, and sends
 // the start or stop under base: a tap is never held back, the console queues
-// what a camera can't take yet. A camera whose report carries an error
-// refused, or is unread and can't confirm: its tile shows the error and its
-// last known state. One that agrees is shown agreeing by the console's
-// events.
+// what a camera can't take yet. A connected camera whose report carries an
+// error refused, or is unread and can't confirm: its tile shows the error
+// and its last known state. One not connected holds the tap's intent, its
+// pushed state saying why. One that agrees is shown agreeing by the
+// console's events.
 async function command(base, ts, recording) {
 	for (const t of ts) t.intent = recording;
 	draw();
@@ -150,7 +151,7 @@ async function command(base, ts, recording) {
 		if (!r.ok) throw new Error('POST ' + path + ': ' + r.status);
 		for (const s of (await r.json()).cameras) {
 			const t = tiles.get(s.name);
-			t.refusal = s.error || '';
+			t.refusal = s.connection === 'connected' ? s.error || '' : '';
 			if (t.refusal) t.intent = null;
 		}
 		fault.textContent = '';
@@ -227,7 +228,7 @@ events.onmessage = e => {
 	const t = tiles.get(s.name);
 	if (!t) return;
 	t.connection = s.connection;
-	t.fault = s.error || (s.connection === 'connected' ? '' : s.waiting ? 'waiting for ' + s.waiting : s.connection === 'connecting' ? 'connecting' : 'not connected');
+	t.fault = [s.error, s.connection === 'connected' ? '' : s.waiting ? 'waiting for ' + s.waiting : s.connection === 'connecting' ? 'connecting' : 'not connected'].filter(Boolean).join('; ');
 	if (s.connection === 'connected') t.failed = false;
 	t.playable = s.picture === true;
 	if ('recording' in s) {

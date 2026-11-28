@@ -104,8 +104,10 @@ const leaveTimeout = 10 * time.Second
 // Disconnected, as the user last asked and the state file keeps. While
 // Connected each camera gets one try to come up (once its precondition, if it
 // has one, holds: its link joined, if it has one, then watched), and one more
-// each time it drops; a camera that does not come up stays down until the
-// next Connect. Disconnected, nothing is tried.
+// each time it drops. A camera whose intent is recording is tried again after
+// each failed try, on a backoff from tryFirst to tryMost, and started once it
+// is up; any other camera that does not come up stays down until the next
+// Connect or a start addressed to it. Disconnected, nothing is tried.
 type connection struct {
 	board *console // where the cameras' states and the server's are shown
 	saved StateFile
@@ -128,12 +130,24 @@ type connection struct {
 type cameraConn struct {
 	*watched
 	phase   connState
+	shown   state         // its state as last set, without its note that it starts when connected
 	running bool          // its keep runs
 	done    chan struct{} // closed when its keep returns
+	// paused: its keep is in the pause after a failed try, with no try
+	// running; woken on wake, by a Connect that gives it a try or a stop that
+	// ends the pause.
+	paused  bool
+	wake    chan struct{}
 	settled chan struct{} // closed when its try ends or waits; nil when not trying
 	status  Status        // its watch's last, while connected
 	feed    *feed         // its relayed picture's feed this connection; nil until started
 	restart restart       // the user's intent for its recording, and its restart
+	// restarted is closed when its restarter for the session returns; nil
+	// when none runs.
+	restarted chan struct{}
+	// sending is closed when the start a recording command sent under the
+	// session is answered; nil when none is in flight.
+	sending chan struct{}
 }
 
 // attempt is a running Connect.
@@ -142,7 +156,7 @@ type attempt struct{ id uint64 } // id: a zero-size value could share one addres
 func newConnection(base context.Context, board *console, saved StateFile) *connection {
 	n := &connection{board: board, saved: saved, base: base, joins: make(chan struct{}, 1), attempts: map[*attempt]struct{}{}}
 	for _, w := range board.cameras {
-		n.cams = append(n.cams, &cameraConn{watched: w, phase: disconnected, restart: newRestart(w.ClipLimit)})
+		n.cams = append(n.cams, &cameraConn{watched: w, phase: disconnected, wake: make(chan struct{}, 1), restart: newRestart(w.ClipLimit)})
 	}
 	return n
 }
@@ -162,9 +176,10 @@ func (n *connection) restore() {
 }
 
 // Connect saves Connected and gives each camera down with no try running a
-// try, and reports once each try it started has ended or waits, for its
-// precondition or its camera's first read: at once when it started none.
-// With no camera up the report says so, and the server stays Connected.
+// try, a camera in its keep's pause included, and reports once each try it
+// started has ended or waits, for its precondition or its camera's first
+// read: at once, with no error, when it started none. When it started a try
+// and no camera is up the report says so, and the server stays Connected.
 // Each Connect does this, whether another runs or not; a Disconnect ends
 // every running Connect. The Connect runs on when ctx ends, without
 // reporting.
@@ -211,16 +226,24 @@ func (n *connection) connect(a *attempt) connectReport {
 	n.connected = true
 	if n.session == nil {
 		n.session, n.end = context.WithCancel(n.base)
+		for _, cc := range n.cams {
+			cc.restarted = make(chan struct{})
+			go n.restarts(n.session, cc, cc.restarted)
+		}
 	}
 	var tries []chan struct{}
 	for _, cc := range n.cams {
-		if cc.running {
+		switch {
+		case !cc.running:
+			n.startKeep(cc)
+		case cc.paused:
+			cc.paused = false
+			n.set(cc, state{Connection: connecting})
+			cc.wakeKeep()
+		default:
 			continue
 		}
-		cc.running, cc.done = true, make(chan struct{})
-		n.set(cc, state{Connection: connecting})
 		tries = append(tries, cc.settled)
-		go n.keep(n.session, cc)
 	}
 	n.show()
 	n.mu.Unlock()
@@ -235,7 +258,7 @@ func (n *connection) connect(a *attempt) connectReport {
 	defer n.mu.Unlock()
 	delete(n.attempts, a)
 	n.show()
-	if !slices.ContainsFunc(n.cams, func(cc *cameraConn) bool { return cc.phase == connected }) {
+	if len(tries) > 0 && !slices.ContainsFunc(n.cams, func(cc *cameraConn) bool { return cc.phase == connected }) {
 		return n.report("no camera answered")
 	}
 	return n.report("")
@@ -308,6 +331,12 @@ func (n *connection) disconnect() ([]string, func()) {
 		if cc.running {
 			running = append(running, cc.done)
 		}
+		if cc.restarted != nil {
+			running = append(running, cc.restarted)
+		}
+		if cc.sending != nil {
+			running = append(running, cc.sending)
+		}
 	}
 	n.show()
 	return recording, func() {
@@ -336,46 +365,123 @@ func (n *connection) disconnect() ([]string, func()) {
 	}
 }
 
+// startKeep gives cc, down with no keep running, a try: its keep, run for
+// the session. Called with n.mu held.
+func (n *connection) startKeep(cc *cameraConn) {
+	cc.running, cc.done = true, make(chan struct{})
+	n.set(cc, state{Connection: connecting})
+	go n.keep(n.session, cc)
+}
+
+// wakeKeep wakes cc's keep from its pause. Called with n.mu held.
+func (cc *cameraConn) wakeKeep() {
+	select {
+	case cc.wake <- struct{}{}:
+	default:
+	}
+}
+
 // keep runs one camera's connection for session: a try, then its states
-// until it drops, then one more try, and so on until a try fails or the
-// session ends, with its restarter running throughout.
+// until it drops, then one more try, and so on until the session ends or a
+// try fails. After a failed try, while the camera's intent is recording, it
+// pauses, the camera shown down with the try's error, and tries again: the
+// pause is tryFirst after the first failure and doubles after each later
+// one, up to tryMost. A Connect during the pause gives the camera its try at
+// once, and the pause after that try fails is tryFirst again; a stop
+// addressed to the camera, its intent no longer recording, ends the pause
+// and the keep.
 func (n *connection) keep(session context.Context, cc *cameraConn) {
-	ctx, stop := context.WithCancel(session)
-	restarter := make(chan struct{})
-	go func() {
-		defer close(restarter)
-		n.restarts(ctx, cc)
-	}()
-	var err error
+	var pause time.Duration // the last pause since the camera was last up; zero when none
 	for {
-		var u *upCamera
-		if u, err = n.try(session, cc); err != nil {
-			break
+		u, err := n.try(session, cc)
+		if err == nil {
+			pause = 0
+			err = n.follow(session, cc, u)
+			if session.Err() == nil {
+				slog.Warn("camera dropped", "camera", cc.Name, "err", err)
+				n.mu.Lock()
+				n.set(cc, state{Connection: connecting})
+				n.mu.Unlock()
+				continue
+			}
 		}
-		err = n.follow(session, cc, u)
 		if session.Err() != nil {
-			break
+			err = nil
+		} else {
+			slog.Error("connect", "camera", cc.Name, "err", err)
 		}
-		slog.Warn("camera dropped", "camera", cc.Name, "err", err)
 		n.mu.Lock()
-		n.set(cc, state{Connection: connecting})
+		if err == nil || cc.restart.intent != intendRecording {
+			msg := ""
+			if err != nil {
+				msg = err.Error()
+			}
+			n.ends(cc, msg)
+			return
+		}
+		pause = min(max(2*pause, tryFirst), tryMost)
+		n.set(cc, state{Connection: disconnected, Error: err.Error()})
+		cc.paused = true
+		select {
+		case <-cc.wake: // a wake from before this pause
+		default:
+		}
 		n.mu.Unlock()
+		switch n.pause(session, cc, pause) {
+		case pauseEnded:
+			return
+		case pauseConnect:
+			pause = 0
+		}
 	}
-	if session.Err() != nil {
-		err = nil
-	} else {
-		slog.Error("connect", "camera", cc.Name, "err", err)
+}
+
+// pauseEnd is how a keep's pause ends.
+type pauseEnd int
+
+const (
+	pauseOver    pauseEnd = iota // its time is up: the keep tries
+	pauseConnect                 // a Connect gave the camera its try
+	pauseEnded                   // the keep ended
+)
+
+// pause waits d, or until cc's keep is woken or session ends, and reports
+// how it ended. Over, or ended by a Connect's try, the keep goes on to a try,
+// cc shown trying. Ended by a stop, cc's intent no longer recording, the keep
+// ends with cc shown down with its error; ended by the session's end, cc is
+// shown disconnected.
+func (n *connection) pause(session context.Context, cc *cameraConn, d time.Duration) pauseEnd {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-cc.wake:
+	case <-session.Done():
 	}
-	stop()
-	<-restarter
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	s := state{Connection: disconnected}
-	if err != nil {
-		s.Error = err.Error()
+	switch {
+	case session.Err() != nil:
+		n.ends(cc, "")
+		return pauseEnded
+	case !cc.paused:
+		n.mu.Unlock()
+		return pauseConnect
+	case cc.restart.intent != intendRecording:
+		n.ends(cc, cc.shown.Error)
+		return pauseEnded
 	}
-	n.set(cc, s)
-	cc.running = false
+	cc.paused = false
+	n.set(cc, state{Connection: connecting})
+	n.mu.Unlock()
+	return pauseOver
+}
+
+// ends ends cc's keep, cc shown down with the error err, empty for none.
+// Called with n.mu held, which it releases.
+func (n *connection) ends(cc *cameraConn, err string) {
+	defer n.mu.Unlock()
+	n.set(cc, state{Connection: disconnected, Error: err})
+	cc.paused, cc.running = false, false
 	close(cc.done)
 }
 
@@ -578,10 +684,10 @@ func (n *connection) follow(session context.Context, cc *cameraConn, u *upCamera
 
 // take shows st, a status of cc's watch, notes it for cc's restart and
 // starts the feed of a relayed picture for live, cc's connection, the first
-// time st says its liveview can start. A restart falling due, or cc coming
-// up with one due, wakes its restarter. A status taken once live has ended,
-// as after a Disconnect that cleared cc's restart, is dropped. Called with
-// n.mu held.
+// time st says its liveview can start. cc stopping at its clip limit, or
+// coming up to be started from its intent, wakes its restarter. A status
+// taken once live has ended, as after a Disconnect that cleared cc's
+// restart, is dropped. Called with n.mu held.
 func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
 	if live.Err() != nil {
 		return
@@ -590,7 +696,7 @@ func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
 	if !up {
 		cc.restart.firstRead()
 	}
-	due := cc.restart.see(st, time.Now())
+	atLimit := cc.restart.see(st, time.Now())
 	cc.status = st
 	if r, ok := cc.Picture.(Relayed); ok && st.Picture && cc.feed == nil {
 		f := newFeed()
@@ -604,7 +710,7 @@ func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
 		})
 	}
 	n.showUp(cc)
-	if due || !up && cc.restart.due {
+	if atLimit || !up && cc.restart.wantsStart(st.Recording) {
 		cc.restart.wake()
 	}
 }
@@ -621,10 +727,14 @@ func (n *connection) showUp(cc *cameraConn) {
 }
 
 // set makes s cc's state, settling its try when s is not connecting or
-// waits. Called with n.mu held.
+// waits. Not connected with no error of its own, cc says it starts when
+// connected while a start addressed it while down. Called with n.mu held.
 func (n *connection) set(cc *cameraConn, s state) {
 	s.Name = cc.Name
-	cc.phase = s.Connection
+	cc.phase, cc.shown = s.Connection, s
+	if s.Connection != connected && s.Error == "" && cc.restart.whenUp {
+		s.Error = startsWhenConnected
+	}
 	trying := s.Connection == connecting && s.Waiting == ""
 	switch {
 	case trying && cc.settled == nil:
@@ -658,7 +768,8 @@ func (n *connection) frames(w *watched, ctx context.Context) func() ([]byte, err
 	return nil
 }
 
-// wait returns once base has ended and every camera's connection with it.
+// wait returns once base has ended and every camera's connection, restarter
+// and start a command sent with it.
 func (n *connection) wait() {
 	<-n.base.Done()
 	for {
@@ -667,6 +778,12 @@ func (n *connection) wait() {
 		for _, cc := range n.cams {
 			if cc.running {
 				running = append(running, cc.done)
+			}
+			if cc.restarted != nil {
+				running = append(running, cc.restarted)
+			}
+			if cc.sending != nil {
+				running = append(running, cc.sending)
 			}
 		}
 		n.mu.Unlock()
