@@ -501,6 +501,10 @@ func relay(w http.ResponseWriter, next func() ([]byte, error)) {
 // errFeedEnded ends a viewer's frames when its feed ends.
 var errFeedEnded = errors.New("feed ended")
 
+// stallAfter is how long a feed goes without a frame before its picture is
+// no longer playable.
+const stallAfter = 2 * time.Second
+
 // feed is a relayed camera's picture while the camera is connected: one
 // session of its source's liveview, whose frames every viewer shares. It runs
 // until the camera's connection ends or the source ends the session.
@@ -510,6 +514,9 @@ type feed struct {
 	mu        sync.Mutex
 	abandoned bool          // the body is out of reach: the session ends with its context, unstopped
 	frame     []byte        // the latest frame; nil before the first
+	at        time.Time     // when the latest frame arrived
+	stall     *time.Timer   // fires stallAfter after the latest frame
+	stalled   bool          // no frame has arrived for stallAfter
 	fresh     chan struct{} // closed when a newer frame arrives or the feed stops
 	stopped   bool
 }
@@ -518,7 +525,8 @@ func newFeed() *feed { return &feed{ended: make(chan struct{}), fresh: make(chan
 
 // run starts src's liveview for ctx, the camera's connection, and takes its
 // frames until ctx or the session ends, then closes the session. changed is
-// called when the feed starts delivering frames and when it stops.
+// called when the feed starts delivering frames and when it stops: when it
+// ends, or goes stallAfter without a frame.
 func (f *feed) run(ctx context.Context, name string, src Source[Liveview], changed func()) {
 	defer close(f.ended)
 	lv, err := src.Liveview(ctx)
@@ -538,12 +546,17 @@ func (f *feed) run(ctx context.Context, name string, src Source[Liveview], chang
 			break
 		}
 		f.mu.Lock()
-		first := f.frame == nil
-		f.frame = jpeg
+		resumed := f.frame == nil || f.stalled
+		f.frame, f.at, f.stalled = jpeg, time.Now(), false
+		if f.stall == nil {
+			f.stall = time.AfterFunc(stallAfter, func() { f.stalls(changed) })
+		} else {
+			f.stall.Reset(stallAfter)
+		}
 		close(f.fresh)
 		f.fresh = make(chan struct{})
 		f.mu.Unlock()
-		if first {
+		if resumed {
 			changed()
 		}
 	}
@@ -561,6 +574,20 @@ func (f *feed) run(ctx context.Context, name string, src Source[Liveview], chang
 	}
 }
 
+// stalls marks the feed stalled when stallAfter has passed since its latest
+// frame and it hasn't stopped, and calls changed. A frame that arrived as the
+// timer fired has reset it, so the feed is left delivering.
+func (f *feed) stalls(changed func()) {
+	f.mu.Lock()
+	if f.stopped || f.stalled || time.Since(f.at) < stallAfter {
+		f.mu.Unlock()
+		return
+	}
+	f.stalled = true
+	f.mu.Unlock()
+	changed()
+}
+
 // abandon makes the feed end without stopping the body's liveview, which a
 // lost link has taken with it.
 func (f *feed) abandon() {
@@ -574,16 +601,19 @@ func (f *feed) stop() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped = true
+	if f.stall != nil {
+		f.stall.Stop()
+	}
 	close(f.fresh)
-	return f.frame != nil
+	return f.frame != nil && !f.stalled
 }
 
-// delivering reports whether the feed delivers frames: it has one and has
-// not stopped.
+// delivering reports whether the feed delivers frames: it has had one within
+// stallAfter and has not stopped.
 func (f *feed) delivering() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.frame != nil && !f.stopped
+	return f.frame != nil && !f.stalled && !f.stopped
 }
 
 // frames returns a viewer's frames: each call yields the latest frame the
