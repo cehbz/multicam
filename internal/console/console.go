@@ -136,6 +136,21 @@ func (s state) same(o state) bool {
 	return s.Recording == nil || *s.Recording == *o.Recording
 }
 
+// log logs s, leaving out what is unknown or empty.
+func (s state) log() {
+	args := []any{"camera", s.Name, "connection", s.Connection}
+	if s.Waiting != "" {
+		args = append(args, "waiting", s.Waiting)
+	}
+	if s.Recording != nil {
+		args = append(args, "recording", *s.Recording, "picture", s.Picture)
+	}
+	if s.Error != "" {
+		args = append(args, "error", s.Error)
+	}
+	slog.Info("camera", args...)
+}
+
 // recording reports whether s is known to be recording.
 func (s state) recording() bool { return s.Recording != nil && *s.Recording }
 
@@ -202,6 +217,7 @@ func (c *console) set(w *watched, s state) {
 	}
 	c.seq++
 	w.state, w.seq = s, c.seq
+	s.log()
 	c.wake()
 }
 
@@ -214,6 +230,7 @@ func (c *console) setServer(s serverState) {
 	}
 	c.seq++
 	c.server, c.serverSeq = s, c.seq
+	slog.Info("server", "connection", s.Connection, "connecting", s.Connecting)
 	c.wake()
 }
 
