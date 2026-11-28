@@ -157,11 +157,14 @@ func (c *Camera) awaitWatchedStartGap(ctx context.Context, watch <-chan struct{}
 }
 
 // startWatch records a watch starting with the state s and returns the
-// channel its end closes.
+// channel its end closes. A first read of IDLE counts as a turn to IDLE.
 func (c *Camera) startWatch(s State) chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.watch, c.seen = make(chan struct{}), s.Status
+	if s.Status == StatusIdle {
+		c.idleAt = time.Now()
+	}
 	return c.watch
 }
 

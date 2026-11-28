@@ -766,7 +766,6 @@ func TestStartRecordingAGapAfterTheFirstReadOfIdleDoesNotWait(t *testing.T) {
 }
 
 func TestStartRecordingWaitsStartGapAfterTheWatchsFirstReadOfIdle(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	cam := newCamera(t, fake)
 	cam.StartGap = 400 * time.Millisecond
