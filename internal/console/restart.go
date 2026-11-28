@@ -24,19 +24,25 @@ const (
 )
 
 // restart is a camera's recording intent and its restart: the clip time it
-// was last seen recording with and when, whether a restart is due, the
-// restart's start in flight, and the error its tile shows while connected,
-// that it stopped by itself or the restart's last failure. Guarded by its
-// connection's mu.
+// was last seen recording with and when, whether it was last seen not
+// recording, whether a restart is due, the restart's start in flight and
+// whether the camera has been seen recording since, and the error its tile
+// shows while connected, that it stopped by itself or the restart's last
+// failure. Guarded by its connection's mu.
 type restart struct {
 	limit  time.Duration // the camera's clip limit; zero when it has none
 	intent intent
 	clip   time.Duration // the clip time last seen while recording
 	seen   time.Time     // when clip was seen; zero unless last seen recording
+	idle   bool          // last seen not recording since its try's first read
 	due    bool
 	err    string
 	start  *restartStart // the restart's start in flight; nil when none
-	kick   chan struct{} // wakes the camera's restarter to start it at once
+	// started: the restart's start was sent and has not failed, and the
+	// camera has not been seen recording or dropped since, so its next turn
+	// to recording is that start's.
+	started bool
+	kick    chan struct{} // wakes the camera's restarter to start it at once
 }
 
 func newRestart(limit time.Duration) restart {
@@ -63,11 +69,13 @@ func (s *restartStart) wait(ctx context.Context) (bool, error) {
 
 // see takes st, a status of the camera's watch seen at now, and reports
 // whether a restart fell due. A camera with no intent takes st's recording as
-// its intent. Seen recording, its clip time is noted and a restart due ends.
-// Seen stopped after it was seen recording, while the user wants it
-// recording: a restart is due when its clip time last seen plus the time
-// since reaches its clip limit; otherwise it stopped by itself, and the
-// user's intent becomes not recording.
+// its intent. Seen recording, its clip time is noted and a restart due ends;
+// seen turning to recording, last seen not recording, by no start of its
+// restart, it takes recording as its intent. Seen stopped after it was seen
+// recording, while the user wants it recording: a restart is due when its
+// clip time last seen plus the time since reaches its clip limit; otherwise
+// it stopped by itself, and the user's intent becomes not recording. Under
+// any other intent the stop agrees with it.
 func (r *restart) see(st Status, now time.Time) bool {
 	if r.intent == noIntent {
 		r.intent = intendStopped
@@ -75,7 +83,13 @@ func (r *restart) see(st Status, now time.Time) bool {
 			r.intent = intendRecording
 		}
 	}
+	idle := r.idle
+	r.idle = !st.Recording
 	if st.Recording {
+		if idle && !r.started && r.start == nil {
+			r.intent = intendRecording
+		}
+		r.started = false
 		r.clip, r.seen = st.Clip, now
 		r.due, r.err = false, ""
 		return false
@@ -96,6 +110,17 @@ func (r *restart) see(st Status, now time.Time) bool {
 	return false
 }
 
+// firstRead notes that the camera's next status is its try's first read,
+// which is no turn to recording: the camera dropped, or comes up for the
+// first time, so a start of its restart no longer explains its next turn,
+// unless that start is still in flight.
+func (r *restart) firstRead() {
+	r.idle = false
+	if r.start == nil {
+		r.started = false
+	}
+}
+
 // command takes a recording command's intent, which ends a restart due and
 // clears the tile's error, and returns the restart's start in flight, nil
 // when none.
@@ -110,7 +135,7 @@ func (r *restart) command(recording bool) *restartStart {
 
 // clear clears the intent and the restart, as a Disconnect does.
 func (r *restart) clear() {
-	r.intent, r.seen, r.due, r.err = noIntent, time.Time{}, false, ""
+	r.intent, r.seen, r.idle, r.due, r.err, r.started = noIntent, time.Time{}, false, false, "", false
 }
 
 // wake wakes the camera's restarter to start it at once.
@@ -145,13 +170,16 @@ func (n *connection) restarts(ctx context.Context, cc *cameraConn) {
 			continue
 		}
 		s := &restartStart{answered: make(chan struct{})}
-		r.start = s
+		r.start, r.started = s, true
 		n.mu.Unlock()
 		slog.Info("restart", "camera", cc.Name)
 		s.err = cc.StartRecording(ctx)
 		n.mu.Lock()
 		r.start = nil
 		close(s.answered)
+		if s.err != nil {
+			r.started = false
+		}
 		if s.err != nil && ctx.Err() == nil {
 			slog.Error("restart", "camera", cc.Name, "err", s.err)
 			if r.due {
