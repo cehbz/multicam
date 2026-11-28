@@ -314,7 +314,6 @@ func TestSonyBodysPictureCanBePlayedWhileItListsStartLiveview(t *testing.T) {
 }
 
 func TestParseClipLimit(t *testing.T) {
-	pending(t)
 	tests := []struct {
 		name    string
 		text    string
@@ -346,7 +345,6 @@ func TestParseClipLimit(t *testing.T) {
 }
 
 func TestTheExampleGivesEachSonyBodyAClipLimitOf28m(t *testing.T) {
-	pending(t)
 	text, err := os.ReadFile(exampleConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -363,7 +361,6 @@ func TestTheExampleGivesEachSonyBodyAClipLimitOf28m(t *testing.T) {
 }
 
 func TestSonyBodyCarriesItsClipLimitAndItsClipTime(t *testing.T) {
-	pending(t)
 	fake := sonytest.NewCamera(t)
 	cam, err := sonyBody{Endpoint: fake.Endpoint(), ClipLimit: 28 * time.Minute}.open("body", noKeeper)
 	if err != nil {

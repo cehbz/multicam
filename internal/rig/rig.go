@@ -90,7 +90,8 @@ const firstTable = 2001
 // body's network name and password, which a body on an interface needs, its
 // camera service endpoint (sony.DefaultEndpoint when left out) and the gap a
 // start keeps after the body reports IDLE (start_gap, a duration; none when
-// left out). Its link's route is in Table, one per body on an interface, and
+// left out) and the clip length at which the console ends and restarts a
+// clip (clip_limit, a duration; zero, never restarted, when left out). Its link's route is in Table, one per body on an interface, and
 // a try of a body on an interface waits for the phone's Wi-Fi radio. The
 // console relays its liveview.
 type sonyBody struct {
@@ -109,7 +110,7 @@ func (b sonyBody) open(name string, keeper func() (*link.Keeper, error)) (consol
 		return console.Named{}, err
 	}
 	cam.StartGap = b.StartGap
-	named := console.Named{Name: name, Picture: console.Relay(cam), Camera: sonyCamera{cam}}
+	named := console.Named{Name: name, ClipLimit: b.ClipLimit, Picture: console.Relay(cam), Camera: sonyCamera{cam}}
 	if b.Interface != "" {
 		k, err := keeper()
 		if err != nil {
@@ -183,7 +184,11 @@ type sonyCamera struct{ *sony.Camera }
 
 func (c sonyCamera) Watch(ctx context.Context) (<-chan console.Status, error) {
 	return watch(ctx, c.Camera.Watch, func(s sony.State) console.Status {
-		return console.Status{Recording: s.Status == "MovieRecording", Picture: s.Liveview}
+		st := console.Status{Recording: s.Status == "MovieRecording", Picture: s.Liveview}
+		if st.Recording {
+			st.Clip = s.Clip
+		}
+		return st
 	})
 }
 
@@ -394,6 +399,13 @@ func parseCameras(tables []map[string]any) ([]camera, error) {
 					kindErr = fmt.Errorf("start_gap %q is not a duration", gap)
 				}
 				body.StartGap = d
+			}
+			if limit := s.take("clip_limit"); limit != "" {
+				d, err := time.ParseDuration(limit)
+				if err != nil && kindErr == nil {
+					kindErr = fmt.Errorf("clip_limit %q is not a duration", limit)
+				}
+				body.ClipLimit = d
 			}
 			c.Kind = body
 		case "blackmagic":
