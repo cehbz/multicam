@@ -3,15 +3,17 @@
 Design and findings: KB node `projects/multicam.md`.
 
 ## Stories, in order
-0. Two-hour sessions. Clip-end restart: a camera that stops recording
-   without a stop from the console is started again, a Sony body after its
-   gap. Sony stops a clip at about 29 minutes, the RX100M6's 4K clips at
-   about 5. With it, from the Model's adversary: a drop's one more try
-   fails inside a link stall; a second Connect is absorbed by one waiting
-   on the Pixel 9; a Connect with no camera up saves Disconnected; a
-   stalled Sony feed is shown as playable.
+0. Heat resume for the RX100M6: after a heat stop the body is resumed
+   after a cool-down predicted from past cycles and the room's
+   temperature (decisions in the KB node). First a 4K run of the RX100M6
+   to its heat stop with the logger on, for the signal the body gives at
+   a heat stop (`cameraStatus` `Error`, `continuousError` `Overheating
+   Warning` with `isContinued: true`, or another), whether it stays on,
+   and its exact 4K stop time; and whether the Pixel 3 XL can give the
+   room's temperature.
 1. Two-hour soak with all three cameras on their session power: link
-   drops and heat.
+   drops, heat, and whether the RX10M4 ends a clip before its 28m limit
+   at the rig's 28-30 °C.
 2. Cold-start run of the rig: the Pixel 3 XL rebooted and unlocked once,
    the Sony bodies off, the Pixel 9 locked with Blackmagic Camera closed;
    then open the app, turn everything on and Connect. Check that the
