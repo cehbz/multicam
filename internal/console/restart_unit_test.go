@@ -71,3 +71,46 @@ func TestARecordingSightingAfterAStartInFlightAcrossADropIsTheStarts(t *testing.
 		t.Errorf("intent %v, want not recording: the sighting is the start's", r.intent)
 	}
 }
+
+// held is a camera whose start waits until release is closed, and then
+// fails with the error of its context.
+type held struct {
+	scripted
+	release chan struct{}
+}
+
+func (c *held) StartRecording(ctx context.Context) error {
+	c.starts.Add(1)
+	<-c.release
+	return ctx.Err()
+}
+
+// A start from the page outlives its request: the request's end answers the
+// page with its error, and the start, under the session, goes on.
+func TestAStartFromThePageOutlivesItsRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cam := &held{scripted: *newScripted(), release: make(chan struct{})}
+		c := newConsole(t.Context(), []Named{{Name: "body", Picture: Streamed{Path: "body"}, Camera: cam}}, saved(t, true))
+		synctest.Wait()
+		cam.watch(t, 0) <- Status{}
+		synctest.Wait()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		answered := make(chan report, 1)
+		go func() { answered <- c.record(ctx, c.cameras, true) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if r := <-answered; r.Cameras[0].Error != context.Canceled.Error() {
+			t.Errorf("answer %+v, want the request's error", r.Cameras[0])
+		}
+		close(cam.release)
+		synctest.Wait()
+		if s := c.last(c.cameras[0]); s.Error != "" {
+			t.Errorf("tile %+v, want no error: the start was not ended with its request", s)
+		}
+		if n := cam.starts.Load(); n != 1 {
+			t.Errorf("%d starts, want the page's one", n)
+		}
+	})
+}

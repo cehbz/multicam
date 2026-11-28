@@ -409,7 +409,6 @@ func TestConnectRetriesOnlyTheCamerasNotUp(t *testing.T) {
 }
 
 func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
 		a, af, al := linked("a")
@@ -907,7 +906,6 @@ var (
 )
 
 func TestScriptShowsATilesErrorBesideWhatItWaitsFor(t *testing.T) {
-	pending(t)
 	cam, _ := fed("pixel9")
 	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
 	if m == nil {
@@ -919,7 +917,6 @@ func TestScriptShowsATilesErrorBesideWhatItWaitsFor(t *testing.T) {
 }
 
 func TestScriptTakesNoRefusalFromACameraNotConnected(t *testing.T) {
-	pending(t)
 	cam, _ := fed("pixel9")
 	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
 	if m == nil {

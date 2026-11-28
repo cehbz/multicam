@@ -43,11 +43,13 @@ Design and findings: KB node `projects/multicam.md`.
    `rig.sh`, `links.sh`, `notify.sh`, `links.conf`, `*.pid` and logs.
 10. The Sony interface adds fail at boot (`add interface: netlink receive:
     resource temporarily unavailable`, while the Wi-Fi driver was
-    starting); Connect again works around it. Next step: on a boot, time
-    the add attempts to the millisecond against dmesg.
+    starting); Connect again, or a start to the body, which then tries it
+    on a backoff, works around it. Next step: on a boot, time the add
+    attempts to the millisecond against dmesg.
 11. A Sony body asleep with its network off the air: the join fails with
-    `P2P-GROUP-FORMATION-FAILURE` and the camera stays Disconnected; wake
-    it and Connect again works around it.
+    `P2P-GROUP-FORMATION-FAILURE`. A body whose intent is recording is
+    tried again on a backoff up to 2 min and started once awake; any other
+    stays Disconnected until Connect again or a start to it.
 
 Regroup after these. Candidates:
 - A parked format and a recording format per camera, switched at Start and

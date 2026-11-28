@@ -1509,7 +1509,6 @@ func TestEventsKeepTheStreamAliveEvery15s(t *testing.T) {
 }
 
 func TestStartAllStartsTheCamerasNotRecording(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		front, f := fed("front")
 		side, s := fed("side")
@@ -1631,7 +1630,6 @@ func TestOneCamerasCommand(t *testing.T) {
 }
 
 func TestAStartToACameraWhoseTryWaitsStartsItOnceItComesUp(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		cam, f := fed("phone")
 		p := newAwaited("Blackmagic Camera")
@@ -1664,7 +1662,6 @@ func TestAStartToACameraWhoseTryWaitsStartsItOnceItComesUp(t *testing.T) {
 }
 
 func TestAStartToACameraDownAfterAFailedTryGivesItATryAndStartsIt(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		cam, f := fed("body")
 		f.failWatch(errors.New("getEvent: connection refused"))

@@ -163,7 +163,6 @@ func TestARestartThatFailsIsTriedAgainEvery15s(t *testing.T) {
 }
 
 func TestAStartFromThePageThatIsRefusedIsTriedAgainEvery15s(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, ch, _ := limited(t, clipLimit)
 		refused := errors.New("startMovieRec: camera error 1 (Any)")
@@ -369,7 +368,6 @@ func tile(t *testing.T, console http.Handler, name string) state {
 }
 
 func TestACameraWhoseIntentIsRecordingIsTriedAgainAfterEachFailedTryBackingOffTo2Min(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		_, f, failed := downAfterRecording(t)
 		want := f.watches.Load()
@@ -384,7 +382,6 @@ func TestACameraWhoseIntentIsRecordingIsTriedAgainAfterEachFailedTryBackingOffTo
 }
 
 func TestDisconnectEndsTheTriesOfACameraWhoseIntentIsRecording(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, failed := downAfterRecording(t)
 		tries(t, f, failed.Add(16*time.Second), 3, "a try 15 s after the first failure")
@@ -395,7 +392,6 @@ func TestDisconnectEndsTheTriesOfACameraWhoseIntentIsRecording(t *testing.T) {
 }
 
 func TestAConnectDuringARetryPauseGivesOneTryInPlaceOfThePendingOne(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, failed := downAfterRecording(t)
 		tries(t, f, failed.Add(16*time.Second), 3, "a try 15 s after the first failure")
@@ -419,7 +415,6 @@ func TestAConnectDuringARetryPauseGivesOneTryInPlaceOfThePendingOne(t *testing.T
 }
 
 func TestAStopToACameraDownEndsItsTries(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, failed := downAfterRecording(t)
 		tries(t, f, failed.Add(16*time.Second), 3, "a try 15 s after the first failure")
@@ -515,7 +510,6 @@ func startingFromIntent(t *testing.T) (http.Handler, *scripted, chan Status) {
 }
 
 func TestAStopDuringAStartFromIntentIsSentOnceTheStartIsAnsweredAndTheCameraIsNotStartedAgain(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, ch := startingFromIntent(t)
 		answer := post(console, "/phone/stop")
@@ -546,7 +540,6 @@ func TestAStopDuringAStartFromIntentIsSentOnceTheStartIsAnsweredAndTheCameraIsNo
 }
 
 func TestAStartDuringAStartFromIntentSendsNoSecondStart(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		console, f, ch := startingFromIntent(t)
 		answer := post(console, "/phone/start")
@@ -565,7 +558,6 @@ func TestAStartDuringAStartFromIntentSendsNoSecondStart(t *testing.T) {
 }
 
 func TestACameraStartedBeforeItIsOnIsStartedOnceATryBringsItUp(t *testing.T) {
-	pending(t)
 	synctest.Test(t, func(t *testing.T) {
 		cam, f := fed("body")
 		f.failWatch(errors.New("getEvent: connection refused")) // switched off
