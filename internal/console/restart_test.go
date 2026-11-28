@@ -52,7 +52,6 @@ func recordTo(t *testing.T, console http.Handler, ch chan Status, length time.Du
 
 func TestACameraStoppedAtItsClipLimitIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 27*time.Minute+59*time.Second)
 		time.Sleep(2 * time.Second)
@@ -71,7 +70,6 @@ func TestACameraStoppedAtItsClipLimitIsStartedAgain(t *testing.T) {
 
 func TestACameraThatStopsShortOfItsClipLimitStoppedByItself(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, events := limited(t, clipLimit)
 		recordTo(t, console, ch, 10*time.Minute)
 		send(ch, Status{Clip: -1})
@@ -88,7 +86,6 @@ func TestACameraThatStopsShortOfItsClipLimitStoppedByItself(t *testing.T) {
 
 func TestACameraWithoutAClipLimitIsNeverStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, events := limited(t, 0)
 		recordTo(t, console, ch, 40*time.Minute)
 		send(ch, Status{Clip: -1})
@@ -103,7 +100,6 @@ func TestACameraWithoutAClipLimitIsNeverStartedAgain(t *testing.T) {
 
 func TestAStopFromTheConsoleIsNotFollowedByAStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, events := limited(t, clipLimit)
 		recordTo(t, console, ch, 28*time.Minute+30*time.Second)
 		answer := post(console, "/body/stop")
@@ -121,7 +117,6 @@ func TestAStopFromTheConsoleIsNotFollowedByAStart(t *testing.T) {
 
 func TestARestartThatFailsIsTriedAgainEvery15s(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, events := limited(t, clipLimit)
 		recordTo(t, console, ch, 28*time.Minute+5*time.Second)
 		refused := errors.New("startMovieRec: camera error 1 (Any)")
@@ -158,7 +153,6 @@ func TestARestartThatFailsIsTriedAgainEvery15s(t *testing.T) {
 
 func TestARestartDueHoldsAcrossADrop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 28*time.Minute+5*time.Second)
 		lost := errors.New("startMovieRec: context deadline exceeded")
@@ -176,7 +170,6 @@ func TestARestartDueHoldsAcrossADrop(t *testing.T) {
 
 func TestAStopAtTheLimitFoundByATrysFirstReadIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 27*time.Minute+50*time.Second)
 		close(ch) // a drop before the clip's end
@@ -191,7 +184,6 @@ func TestAStopAtTheLimitFoundByATrysFirstReadIsStartedAgain(t *testing.T) {
 
 func TestAStopAtTheLimitAfterAStallIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 26*time.Minute)
 		time.Sleep(3 * time.Minute) // the watch hears nothing, then the stop
@@ -204,7 +196,6 @@ func TestAStopAtTheLimitAfterAStallIsStartedAgain(t *testing.T) {
 
 func TestACameraWithNoIntentTakesItsFirstRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		cam, f := fed("body")
 		cam.ClipLimit = clipLimit
 		New(t.Context(), []Named{cam}, saved(t, true))
@@ -221,7 +212,6 @@ func TestACameraWithNoIntentTakesItsFirstRead(t *testing.T) {
 
 func TestDisconnectClearsTheIntent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, events := limited(t, clipLimit)
 		recordTo(t, console, ch, 27*time.Minute+59*time.Second)
 		disconnect(t, console)
@@ -243,7 +233,6 @@ func TestDisconnectClearsTheIntent(t *testing.T) {
 
 func TestARecordingCommandEndsARestartDue(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 28*time.Minute+5*time.Second)
 		refused := errors.New("startMovieRec: camera error 1 (Any)")
@@ -260,7 +249,6 @@ func TestARecordingCommandEndsARestartDue(t *testing.T) {
 
 func TestAStopDuringARestartsStartIsSentOnceTheStartIsAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		console, f, ch, _ := limited(t, clipLimit)
 		recordTo(t, console, ch, 28*time.Minute+5*time.Second)
 		f.startHold = make(chan struct{})

@@ -227,7 +227,7 @@ events.onmessage = e => {
 	const t = tiles.get(s.name);
 	if (!t) return;
 	t.connection = s.connection;
-	t.fault = s.connection === 'connected' ? '' : s.error || (s.waiting ? 'waiting for ' + s.waiting : s.connection === 'connecting' ? 'connecting' : 'not connected');
+	t.fault = s.error || (s.connection === 'connected' ? '' : s.waiting ? 'waiting for ' + s.waiting : s.connection === 'connecting' ? 'connecting' : 'not connected');
 	if (s.connection === 'connected') t.failed = false;
 	t.playable = s.picture === true;
 	if ('recording' in s) {

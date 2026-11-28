@@ -132,6 +132,7 @@ type cameraConn struct {
 	settled chan struct{} // closed when its try ends or waits; nil when not trying
 	status  Status        // its watch's last, while connected
 	feed    *feed         // its relayed picture's feed this connection; nil until started
+	restart restart       // the user's intent for its recording, and its restart
 }
 
 // attempt is a running Connect.
@@ -140,7 +141,7 @@ type attempt struct{}
 func newConnection(base context.Context, board *console, saved StateFile) *connection {
 	n := &connection{board: board, saved: saved, base: base, joins: make(chan struct{}, 1), attempts: map[*attempt]struct{}{}}
 	for _, w := range board.cameras {
-		n.cams = append(n.cams, &cameraConn{watched: w, phase: disconnected})
+		n.cams = append(n.cams, &cameraConn{watched: w, phase: disconnected, restart: newRestart(w.ClipLimit)})
 	}
 	return n
 }
@@ -298,6 +299,7 @@ func (n *connection) disconnect() ([]string, func()) {
 	recording := []string{}
 	var running []chan struct{}
 	for _, cc := range n.cams {
+		cc.restart.clear()
 		if n.board.last(cc.watched).recording() {
 			recording = append(recording, cc.Name)
 		}
@@ -334,8 +336,14 @@ func (n *connection) disconnect() ([]string, func()) {
 
 // keep runs one camera's connection for session: a try, then its states
 // until it drops, then one more try, and so on until a try fails or the
-// session ends.
+// session ends, with its restarter running throughout.
 func (n *connection) keep(session context.Context, cc *cameraConn) {
+	ctx, stop := context.WithCancel(session)
+	restarter := make(chan struct{})
+	go func() {
+		defer close(restarter)
+		n.restarts(ctx, cc)
+	}()
 	var err error
 	for {
 		var u *upCamera
@@ -356,6 +364,8 @@ func (n *connection) keep(session context.Context, cc *cameraConn) {
 	} else {
 		slog.Error("connect", "camera", cc.Name, "err", err)
 	}
+	stop()
+	<-restarter
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	s := state{Connection: disconnected}
@@ -564,10 +574,18 @@ func (n *connection) follow(session context.Context, cc *cameraConn, u *upCamera
 	}
 }
 
-// take shows st, a status of cc's watch, and starts the feed of a relayed
-// picture for live, cc's connection, the first time st says its liveview can
-// start. Called with n.mu held.
+// take shows st, a status of cc's watch, notes it for cc's restart and
+// starts the feed of a relayed picture for live, cc's connection, the first
+// time st says its liveview can start. A restart falling due, or cc coming
+// up with one due, wakes its restarter. A status taken once live has ended,
+// as after a Disconnect that cleared cc's restart, is dropped. Called with
+// n.mu held.
 func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
+	if live.Err() != nil {
+		return
+	}
+	up := cc.phase == connected
+	due := cc.restart.see(st, time.Now())
 	cc.status = st
 	if r, ok := cc.Picture.(Relayed); ok && st.Picture && cc.feed == nil {
 		f := newFeed()
@@ -581,16 +599,20 @@ func (n *connection) take(cc *cameraConn, live context.Context, st Status) {
 		})
 	}
 	n.showUp(cc)
+	if due || !up && cc.restart.due {
+		cc.restart.wake()
+	}
 }
 
 // showUp shows cc connected with its watch's last status, a relayed picture
-// playable while its feed delivers frames. Called with n.mu held.
+// playable while its feed delivers frames, and its restart's error. Called
+// with n.mu held.
 func (n *connection) showUp(cc *cameraConn) {
 	st := cc.status
 	if _, ok := cc.Picture.(Relayed); ok {
 		st.Picture = cc.feed != nil && cc.feed.delivering()
 	}
-	n.set(cc, state{Connection: connected, Recording: &st.Recording, Picture: st.Picture})
+	n.set(cc, state{Connection: connected, Recording: &st.Recording, Picture: st.Picture, Error: cc.restart.err})
 }
 
 // set makes s cc's state, settling its try when s is not connecting or

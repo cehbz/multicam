@@ -289,12 +289,15 @@ func (c *console) subscribe() (<-chan struct{}, func()) {
 	}
 }
 
-// record starts, or stops, every connected camera of cams whose last known
+// record makes recording the intent of every camera of cams, ending any
+// restart due, then starts, or stops, every connected one whose last known
 // state is not recording, or is, and reports their last known states
-// afterwards. A camera not connected is not commanded and carries the error
-// "not connected". All are commanded at the same moment and each answers for
-// itself, so a report takes as long as its slowest camera. A camera that
-// fails or refuses carries its error with the state it had.
+// afterwards. A camera whose restart's start is in flight is commanded once
+// that start is answered, as recording when it succeeded. A camera not
+// connected is not commanded and carries the error "not connected". All are
+// commanded at the same moment and each answers for itself, so a report
+// takes as long as its slowest camera. A camera that fails or refuses
+// carries its error with the state it had.
 func (c *console) record(ctx context.Context, cams []*watched, recording bool) report {
 	name, command := "record stop", Camera.StopRecording
 	if recording {
@@ -304,13 +307,23 @@ func (c *console) record(ctx context.Context, cams []*watched, recording bool) r
 	var wg sync.WaitGroup
 	for i, w := range cams {
 		wg.Go(func() {
+			var started bool
+			if restart := c.conn.command(w, recording); restart != nil {
+				var err error
+				if started, err = restart.wait(ctx); err != nil {
+					s := c.last(w)
+					s.Error = err.Error()
+					states[i] = s
+					return
+				}
+			}
 			s := c.last(w)
 			if s.Connection != connected {
 				s.Error = "not connected"
 				states[i] = s
 				return
 			}
-			if s.Recording != nil && *s.Recording == recording {
+			if (s.recording() || started) == recording {
 				states[i] = s
 				return
 			}
