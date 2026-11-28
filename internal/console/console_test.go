@@ -700,6 +700,34 @@ func TestScriptRequestsEveryPictureAgainWhenTheEventsReconnectAfterAnError(t *te
 	}
 }
 
+// A streamed picture the browser pauses while it runs, as Chrome does when
+// its page is stopped and resumed, is played again at once and whenever the
+// page becomes visible, since a paused video shows a frozen frame while its
+// stream stays live.
+var (
+	pauseReplays   = regexp.MustCompile(`video\.onpause = \(\) => video\.play\(\)`)
+	pauseCleared   = regexp.MustCompile(`video\.onpause = null;`)
+	visibleReplays = regexp.MustCompile(`addEventListener\('visibilitychange', \(\) => \{[^}]*\.paused[^}]*\.play\(\)`)
+)
+
+func TestScriptPlaysAPausedStreamAgain(t *testing.T) {
+	pending(t)
+	_, _, console := twoCameras(t)
+	m := script.FindStringSubmatch(get(console, "/").Body.String())
+	if m == nil {
+		t.Fatal("page has no script")
+	}
+	if !pauseReplays.MatchString(m[1]) {
+		t.Errorf("script does not play a paused stream again: %q", m[1])
+	}
+	if !pauseCleared.MatchString(m[1]) {
+		t.Errorf("script does not stop replaying a stream it has stopped: %q", m[1])
+	}
+	if !visibleReplays.MatchString(m[1]) {
+		t.Errorf("script does not play a paused stream again when the page becomes visible: %q", m[1])
+	}
+}
+
 var videoTag = regexp.MustCompile(`<video [^>]*>`)
 
 func TestStreamedTileIsVideoFedByWHEP(t *testing.T) {
