@@ -514,14 +514,15 @@ func TestALinkLostWhileATryWaitsForItsCameraEndsTheTry(t *testing.T) {
 		body, bf, bl := linked("body")
 		bf.failWatch(errors.New("getEvent: context deadline exceeded"))
 		console := New(t.Context(), []Named{body}, saved(t, false))
+		events := stream(t, console)
 		synctest.Wait()
 		connect(t, console)
 		bl.last().lose(errors.New("wlan1: lost DIRECT-a: CTRL-EVENT-DISCONNECTED"))
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if _, cams := look(t, console); cams != "body=off!" {
-			t.Errorf("cameras %q, want the body off with the link's error", cams)
-		}
+		assertLatest(t, events,
+			`connection {"connection":"connected","connecting":false}`,
+			`{"name":"body","connection":"disconnected","error":"wlan1: lost DIRECT-a: CTRL-EVENT-DISCONNECTED"}`)
 		if joins, _ := bl.counts(); joins != 1 {
 			t.Errorf("%d joins, want the failed try not repeated", joins)
 		}
@@ -860,10 +861,10 @@ func TestDisconnectDuringAWaitMakesNoTry(t *testing.T) {
 		if wifi.waits.Load() != 1 {
 			t.Fatalf("%d waits for the precondition, want the try waiting", wifi.waits.Load())
 		}
-		disconnect(t, console)
-		if rep := connectAnswer(t, answer); rep.Connection != disconnected || rep.Error != "ended by Disconnect" {
-			t.Errorf("Connect's answer %+v, want Disconnected, ended by the Disconnect", rep)
+		if rep := connectAnswer(t, answer); rep.Connection != connected || summary(rep.Cameras) != "body=connecting" {
+			t.Errorf("Connect's answer %+v, want Connected with the body waiting", rep)
 		}
+		disconnect(t, console)
 		close(wifi.holds)
 		time.Sleep(time.Hour)
 		synctest.Wait()
