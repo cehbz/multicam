@@ -126,10 +126,15 @@ const (
 
 // exampleCameras are the example config's cameras.
 var exampleCameras = []camera{
-	{"rx10m4", onLink("wlan1", "DIRECT-xxxx:DSC-RX10M4", "password", 2001)},
+	{"rx10m4", func() sonyBody {
+		b := onLink("wlan1", "DIRECT-xxxx:DSC-RX10M4", "password", 2001)
+		b.ClipLimit = 28 * time.Minute
+		return b
+	}()},
 	{"rx100m6", func() sonyBody {
 		b := onLink("cam2", "DIRECT-xxxx:DSC-RX100M6", "password", 2002)
 		b.StartGap = 3 * time.Second
+		b.ClipLimit = 28 * time.Minute
 		return b
 	}()},
 	{"pixel9", blackmagicPhone{ID: "b722b4654dc94e5dbb76a30055bf6a72", Interface: "wlan0"}},

@@ -72,7 +72,7 @@ type Status struct {
 	Recording bool
 	Picture   bool
 	// Clip is the length of the camera's current clip as the camera reports
-	// it; negative when it reports none.
+	// it, read while Recording; zero when it reports none.
 	Clip time.Duration
 }
 
