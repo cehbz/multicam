@@ -897,6 +897,39 @@ func TestACameraWaitingHoldsBackNoOther(t *testing.T) {
 	})
 }
 
+// A tile shows its camera's error beside what it waits for, and an answer
+// for a camera not connected is no refusal: its pushed state says why, and
+// the tap's intent holds until the camera agrees.
+var (
+	faultJoined = regexp.MustCompile(`t\.fault = \[s\.error, s\.connection === 'connected' \? '' : `)
+	faultJoin   = regexp.MustCompile(`\]\.filter\(Boolean\)\.join\('; '\);`)
+	refusalIfUp = regexp.MustCompile(`t\.refusal = s\.connection === 'connected' \? s\.error \|\| '' : '';`)
+)
+
+func TestScriptShowsATilesErrorBesideWhatItWaitsFor(t *testing.T) {
+	pending(t)
+	cam, _ := fed("pixel9")
+	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
+	if m == nil {
+		t.Fatal("page has no script")
+	}
+	if !faultJoined.MatchString(m[1]) || !faultJoin.MatchString(m[1]) || !waitingText.MatchString(m[1]) {
+		t.Errorf("script does not show a tile's error beside what it waits for: %q", m[1])
+	}
+}
+
+func TestScriptTakesNoRefusalFromACameraNotConnected(t *testing.T) {
+	pending(t)
+	cam, _ := fed("pixel9")
+	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
+	if m == nil {
+		t.Fatal("page has no script")
+	}
+	if !refusalIfUp.MatchString(m[1]) {
+		t.Errorf("script takes a refusal from a camera not connected: %q", m[1])
+	}
+}
+
 func TestAWaitingCameraShowsWhatItWaitsFor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		body, _, _ := linked("rx10m4")
