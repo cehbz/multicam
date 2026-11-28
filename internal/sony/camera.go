@@ -2,6 +2,7 @@ package sony
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +33,8 @@ type State struct {
 	Status   Status
 	Liveview bool
 	// Clip is the length of the current clip, its recordingTime, while the
-	// camera reports one; zero when it reports none.
+	// camera reports one; zero once it reports -1, no clip, or before it has
+	// reported any.
 	Clip time.Duration
 }
 
@@ -49,9 +51,11 @@ type Camera struct {
 
 	cmd sync.Mutex // held while a command is in flight
 
-	mu       sync.Mutex
-	watching bool
-	idleAt   time.Time // last transition to IDLE seen by Watch; zero if none
+	mu      sync.Mutex
+	watch   chan struct{} // closed when the running Watch ends; nil while none runs
+	seen    Status        // the status Watch last delivered, while one runs
+	changed chan struct{} // closed when Watch delivers a change
+	idleAt  time.Time     // last transition to IDLE seen by Watch; zero if none
 }
 
 // NewCamera returns the camera whose camera service is at endpoint, with its
@@ -79,13 +83,16 @@ func NewCamera(endpoint, iface string) (*Camera, error) {
 	rpc.HTTP.Transport = transport
 	events := NewClient(endpoint)
 	events.HTTP = &http.Client{Transport: transport, Timeout: 120 * time.Second}
-	return &Camera{rpc: rpc, events: events, stream: &http.Client{Transport: transport}}, nil
+	return &Camera{rpc: rpc, events: events, stream: &http.Client{Transport: transport}, changed: make(chan struct{})}, nil
 }
 
-// StartRecording starts movie recording once StartGap has passed since the
-// camera's last return to IDLE. Without Watch running it polls the status
-// every 100 ms, up to 15 s, until IDLE and times the gap from that read. A
-// refusal is the camera's *Error.
+// StartRecording starts movie recording once the camera is IDLE and StartGap
+// has passed since its last return to IDLE. While Watch runs it waits for the
+// watched status to be IDLE, without limit; ctx ending drops the start unsent,
+// and the watch ending fails it unsent. Without Watch running, and with a
+// StartGap, it polls the status every 100 ms, up to 15 s, until IDLE and times
+// the gap from that read. Other commands wait until it is answered. A refusal
+// is the camera's *Error.
 func (c *Camera) StartRecording(ctx context.Context) error {
 	c.cmd.Lock()
 	defer c.cmd.Unlock()
@@ -103,22 +110,82 @@ func (c *Camera) StopRecording(ctx context.Context) error {
 }
 
 func (c *Camera) awaitStartGap(ctx context.Context) error {
-	if c.StartGap <= 0 {
-		return nil
-	}
 	c.mu.Lock()
-	watching, idleAt := c.watching, c.idleAt
+	watch := c.watch
 	c.mu.Unlock()
-	if !watching {
-		var err error
-		if idleAt, err = c.awaitIdle(ctx); err != nil {
+	if watch == nil {
+		if c.StartGap <= 0 {
+			return nil
+		}
+		idleAt, err := c.awaitIdle(ctx)
+		if err != nil {
 			return err
 		}
+		return sleepUntil(ctx, idleAt.Add(c.StartGap))
 	}
-	if idleAt.IsZero() {
-		return nil
+	return c.awaitWatchedStartGap(ctx, watch)
+}
+
+// awaitWatchedStartGap waits, under the watch whose end closes watch, for the
+// watched status to be IDLE and StartGap to pass since the IDLE transition.
+// Each change the watch delivers is weighed afresh, so a status that leaves
+// IDLE during the gap is waited out again.
+func (c *Camera) awaitWatchedStartGap(ctx context.Context, watch <-chan struct{}) error {
+	for {
+		c.mu.Lock()
+		seen, idleAt, changed := c.seen, c.idleAt, c.changed
+		c.mu.Unlock()
+		var gap <-chan time.Time
+		if seen == StatusIdle {
+			d := time.Until(idleAt.Add(c.StartGap)) // a zero idleAt is long past
+			if d <= 0 {
+				return ctx.Err()
+			}
+			gap = time.After(d)
+		}
+		select {
+		case <-gap:
+			return nil
+		case <-changed:
+		case <-watch:
+			return errors.New("the camera's watch ended before the start could be sent")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	return sleepUntil(ctx, idleAt.Add(c.StartGap))
+}
+
+// startWatch records a watch starting with the state s and returns the
+// channel its end closes.
+func (c *Camera) startWatch(s State) chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.watch, c.seen = make(chan struct{}), s.Status
+	return c.watch
+}
+
+// watched records a change the watch delivers and wakes the starts waiting
+// on it.
+func (c *Camera) watched(s State) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.Status == StatusIdle && c.seen != StatusIdle {
+		c.idleAt = time.Now()
+	}
+	c.seen = s.Status
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+// endWatch records the end of the watch that watch belongs to, failing the
+// starts waiting under it.
+func (c *Camera) endWatch(watch chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.watch == watch {
+		c.watch = nil
+	}
+	close(watch)
 }
 
 // awaitIdle polls the status until IDLE and returns when it first read it.
@@ -174,16 +241,10 @@ func (c *Camera) Watch(ctx context.Context) (<-chan State, error) {
 	cur := State{}.update(ev)
 	ch := make(chan State, 1)
 	ch <- cur
-	c.mu.Lock()
-	c.watching = true
-	c.mu.Unlock()
+	watch := c.startWatch(cur)
 	go func() {
 		defer close(ch)
-		defer func() {
-			c.mu.Lock()
-			c.watching = false
-			c.mu.Unlock()
-		}()
+		defer c.endWatch(watch)
 		for ctx.Err() == nil {
 			ev, err := c.event(ctx, true)
 			switch {
@@ -198,12 +259,8 @@ func (c *Camera) Watch(ctx context.Context) (<-chan State, error) {
 			if next == cur {
 				continue
 			}
-			if next.Status == StatusIdle && cur.Status != StatusIdle {
-				c.mu.Lock()
-				c.idleAt = time.Now()
-				c.mu.Unlock()
-			}
 			cur = next
+			c.watched(cur)
 			select {
 			case ch <- cur:
 			case <-ctx.Done():
@@ -233,11 +290,17 @@ func errorCode(err error) int {
 	return 0
 }
 
-// update is s with what ev reports: its cameraStatus and its API list, each
-// when present.
+// update is s with what ev reports: its cameraStatus, its API list and its
+// recordingTime, each when present (an element missing or null is unchanged).
+// A recordingTime of -1, no clip, is a Clip of zero.
 func (s State) update(ev *Event) State {
 	if ev.CameraStatus != "" {
 		s.Status = Status(ev.CameraStatus)
+	}
+	if raw, ok := ev.Types["recordingTime"]; ok {
+		var v struct{ RecordingTime int }
+		json.Unmarshal(raw, &v)
+		s.Clip = time.Duration(max(v.RecordingTime, 0)) * time.Second
 	}
 	if _, listed := ev.Types["availableApiList"]; listed {
 		s.Liveview = slices.Contains(ev.APINames, "startLiveview")
