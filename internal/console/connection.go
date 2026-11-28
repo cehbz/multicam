@@ -82,8 +82,8 @@ func (f StateFile) Save(connected bool) error {
 	return err
 }
 
-// connectReport is Connect's answer: the server's state afterwards, why it
-// is Disconnected when it is, and every camera's state.
+// connectReport is Connect's answer: the server's state afterwards, why no
+// camera is up or why the Connect ended, and every camera's state.
 type connectReport struct {
 	Connection connState `json:"connection"`
 	Error      string    `json:"error,omitempty"`
@@ -119,8 +119,8 @@ type connection struct {
 	connected bool
 	session   context.Context // the cameras' connections run under it while Connected
 	end       context.CancelFunc
-	attempt   *attempt      // the running Connect
-	leaving   chan struct{} // closed once the running Disconnect has left the links
+	attempts  map[*attempt]struct{} // the running Connects; a Disconnect ends them all
+	leaving   chan struct{}         // closed once the running Disconnect has left the links
 }
 
 // cameraConn is one camera's connection.
@@ -129,19 +129,16 @@ type cameraConn struct {
 	phase   connState
 	running bool          // its keep runs
 	done    chan struct{} // closed when its keep returns
-	settled chan struct{} // closed when its try ends; nil when not connecting
+	settled chan struct{} // closed when its try ends or waits; nil when not trying
 	status  Status        // its watch's last, while connected
 	feed    *feed         // its relayed picture's feed this connection; nil until started
 }
 
-// attempt is a running Connect and, once done is closed, its report.
-type attempt struct {
-	done   chan struct{}
-	report connectReport
-}
+// attempt is a running Connect.
+type attempt struct{}
 
 func newConnection(base context.Context, board *console, saved StateFile) *connection {
-	n := &connection{board: board, saved: saved, base: base, joins: make(chan struct{}, 1)}
+	n := &connection{board: board, saved: saved, base: base, joins: make(chan struct{}, 1), attempts: map[*attempt]struct{}{}}
 	for _, w := range board.cameras {
 		n.cams = append(n.cams, &cameraConn{watched: w, phase: disconnected})
 	}
@@ -162,27 +159,24 @@ func (n *connection) restore() {
 	}
 }
 
-// Connect saves Connected and gives each camera not up one try, and reports
-// once every try has ended: with no camera up the server goes to
-// Disconnected. A Connect while one runs reports that one's outcome; a
-// Disconnect ends a running Connect. The Connect runs on when ctx ends,
-// without reporting.
+// Connect saves Connected and gives each camera down with no try running a
+// try, and reports once each try it started has ended or waits, for its
+// precondition or its camera's first read: at once when it started none.
+// With no camera up the report says so, and the server stays Connected.
+// Each Connect does this, whether another runs or not; a Disconnect ends
+// every running Connect. The Connect runs on when ctx ends, without
+// reporting.
 func (n *connection) Connect(ctx context.Context) connectReport {
+	a := &attempt{}
 	n.mu.Lock()
-	a := n.attempt
-	if a == nil {
-		a = &attempt{done: make(chan struct{})}
-		n.attempt = a
-		n.show()
-		go func() {
-			a.report = n.connect(a)
-			close(a.done)
-		}()
-	}
+	n.attempts[a] = struct{}{}
+	n.show()
 	n.mu.Unlock()
+	done := make(chan connectReport, 1)
+	go func() { done <- n.connect(a) }()
 	select {
-	case <-a.done:
-		return a.report
+	case r := <-done:
+		return r
 	case <-ctx.Done():
 		n.mu.Lock()
 		defer n.mu.Unlock()
@@ -190,15 +184,22 @@ func (n *connection) Connect(ctx context.Context) connectReport {
 	}
 }
 
+// running reports whether a is a Connect no Disconnect has ended; called
+// with n.mu held.
+func (n *connection) running(a *attempt) bool {
+	_, ok := n.attempts[a]
+	return ok
+}
+
 func (n *connection) connect(a *attempt) connectReport {
 	n.mu.Lock()
-	for n.leaving != nil && n.attempt == a {
+	for n.leaving != nil && n.running(a) {
 		leaving := n.leaving
 		n.mu.Unlock()
 		<-leaving
 		n.mu.Lock()
 	}
-	if n.attempt != a {
+	if !n.running(a) {
 		return n.ended()
 	}
 	if err := n.saved.Save(true); err != nil {
@@ -210,17 +211,13 @@ func (n *connection) connect(a *attempt) connectReport {
 	}
 	var tries []chan struct{}
 	for _, cc := range n.cams {
-		if cc.phase == connected {
+		if cc.running {
 			continue
 		}
-		if !cc.running {
-			cc.running, cc.done = true, make(chan struct{})
-			n.set(cc, state{Connection: connecting})
-			go n.keep(n.session, cc)
-		}
-		if cc.settled != nil {
-			tries = append(tries, cc.settled)
-		}
+		cc.running, cc.done = true, make(chan struct{})
+		n.set(cc, state{Connection: connecting})
+		tries = append(tries, cc.settled)
+		go n.keep(n.session, cc)
 	}
 	n.show()
 	n.mu.Unlock()
@@ -229,21 +226,16 @@ func (n *connection) connect(a *attempt) connectReport {
 	}
 
 	n.mu.Lock()
-	if n.attempt != a {
+	if !n.running(a) {
 		return n.ended()
 	}
-	n.attempt = nil
-	if slices.ContainsFunc(n.cams, func(cc *cameraConn) bool { return cc.phase == connected }) {
-		defer n.mu.Unlock()
-		n.show()
-		return n.report("")
+	defer n.mu.Unlock()
+	delete(n.attempts, a)
+	n.show()
+	if !slices.ContainsFunc(n.cams, func(cc *cameraConn) bool { return cc.phase == connected }) {
+		return n.report("no camera answered")
 	}
-	r := n.report("no camera answered")
-	_, leave := n.disconnect()
-	n.mu.Unlock()
-	leave()
-	r.Connection = disconnected
-	return r
+	return n.report("")
 }
 
 // ended is the report of a Connect a Disconnect ended, once the Disconnect
@@ -270,7 +262,7 @@ func (n *connection) report(err string) connectReport {
 	return r
 }
 
-// Disconnect saves Disconnected, then ends a running Connect and every
+// Disconnect saves Disconnected, then ends every running Connect and every
 // camera's connection and leaves the links. Every camera is shown off, with
 // no error. The cameras go on recording; it reports those whose last known
 // state is recording.
@@ -300,7 +292,7 @@ func (n *connection) disconnect() ([]string, func()) {
 		n.end()
 		n.session, n.end = nil, nil
 	}
-	n.attempt = nil
+	clear(n.attempts)
 	before, leaving := n.leaving, make(chan struct{})
 	n.leaving = leaving
 	recording := []string{}
@@ -397,53 +389,126 @@ func (u *upCamera) down() {
 // errWatchEnded is the drop of a camera whose watch ended.
 var errWatchEnded = errors.New("watch ended")
 
+// readAgain is the pause between a camera's failed first read and the next,
+// while its link holds.
+const readAgain = 5 * time.Second
+
 // try brings cc up once, once its precondition holds: its link joined, one
-// join at a time, then its watch started and its first status read.
+// join at a time, then its watch started and its first status read. A camera
+// on a link is read again after a failed first read, without limit, while
+// the link holds, cc shown waiting for the camera meanwhile; one without a
+// link gets one read.
 func (n *connection) try(session context.Context, cc *cameraConn) (*upCamera, error) {
 	if p := cc.Precondition; p != nil {
 		if err := n.await(session, cc, p); err != nil {
 			return nil, err
 		}
 	}
-	u := &upCamera{}
-	if cc.Link != nil {
-		select {
-		case n.joins <- struct{}{}:
-		case <-session.Done():
-			return nil, session.Err()
-		}
-		joined, err := cc.Link.Join(session)
-		<-n.joins
-		if err != nil {
-			return nil, err
-		}
-		u.joined = joined
+	if cc.Link == nil {
+		return n.read(session, cc, nil)
 	}
-	live, end := context.WithCancel(session)
-	u.live, u.end = live, end
-	states, err := cc.Watch(live)
+	joined, err := n.join(session, cc.Link)
 	if err != nil {
-		end()
-		if u.joined != nil {
-			u.joined.Close()
-		}
 		return nil, err
 	}
-	u.states = states
-	select {
-	case st, ok := <-states:
-		if !ok {
-			u.down()
-			return nil, errWatchEnded
+	var last string // the last failed read's error, logged once in a row
+	for {
+		u, err := n.read(session, cc, joined)
+		if err == nil {
+			return u, nil
 		}
-		n.mu.Lock()
-		n.take(cc, u.live, st)
-		n.mu.Unlock()
-		return u, nil
+		select {
+		case <-joined.Lost():
+			err = joined.Err()
+		case <-session.Done():
+			err = session.Err()
+		default:
+			if err.Error() != last {
+				slog.Warn("first read", "camera", cc.Name, "err", err)
+				last = err.Error()
+			}
+			n.mu.Lock()
+			n.set(cc, state{Connection: connecting, Waiting: "the camera"})
+			n.mu.Unlock()
+			select {
+			case <-time.After(readAgain):
+				continue
+			case <-joined.Lost():
+				err = joined.Err()
+			case <-session.Done():
+				err = session.Err()
+			}
+		}
+		joined.Close()
+		return nil, err
+	}
+}
+
+// join joins link, one join at a time.
+func (n *connection) join(session context.Context, link Link) (Joined, error) {
+	select {
+	case n.joins <- struct{}{}:
 	case <-session.Done():
-		u.down()
 		return nil, session.Err()
 	}
+	defer func() { <-n.joins }()
+	return link.Join(session)
+}
+
+// read starts cc's watch and reads its first status, which shows cc up. On
+// joined, cc's link (nil without one), the read ends when the link is lost,
+// the watch's start included, with the link's error; a read that fails
+// leaves the link's watch open.
+func (n *connection) read(session context.Context, cc *cameraConn, joined Joined) (*upCamera, error) {
+	live, end := context.WithCancel(session)
+	var lost <-chan struct{}
+	if joined != nil {
+		lost = joined.Lost()
+	}
+	// A watch's start may make the first read itself: the link's loss ends
+	// it, and once it has returned the select below watches the loss.
+	started, cut := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		select {
+		case <-lost:
+			end()
+			cut <- true
+		case <-started:
+			cut <- false
+		}
+	}()
+	states, err := cc.Watch(live)
+	close(started)
+	if <-cut {
+		err = joined.Err()
+		if states != nil {
+			for range states {
+			}
+		}
+	}
+	if err != nil {
+		end()
+		return nil, err
+	}
+	u := &upCamera{joined: joined, states: states, live: live, end: end}
+	select {
+	case st, ok := <-states:
+		if ok {
+			n.mu.Lock()
+			n.take(cc, u.live, st)
+			n.mu.Unlock()
+			return u, nil
+		}
+		err = errWatchEnded
+	case <-lost:
+		err = joined.Err()
+	case <-session.Done():
+		err = session.Err()
+	}
+	end()
+	for range states {
+	}
+	return nil, err
 }
 
 // await waits for p, cc's precondition, cc shown waiting for it meanwhile.
@@ -528,15 +593,16 @@ func (n *connection) showUp(cc *cameraConn) {
 	n.set(cc, state{Connection: connected, Recording: &st.Recording, Picture: st.Picture})
 }
 
-// set makes s cc's state, ending its try when s is not connecting. Called
-// with n.mu held.
+// set makes s cc's state, settling its try when s is not connecting or
+// waits. Called with n.mu held.
 func (n *connection) set(cc *cameraConn, s state) {
 	s.Name = cc.Name
 	cc.phase = s.Connection
+	trying := s.Connection == connecting && s.Waiting == ""
 	switch {
-	case s.Connection == connecting && cc.settled == nil:
+	case trying && cc.settled == nil:
 		cc.settled = make(chan struct{})
-	case s.Connection != connecting && cc.settled != nil:
+	case !trying && cc.settled != nil:
 		close(cc.settled)
 		cc.settled = nil
 	}
@@ -545,7 +611,7 @@ func (n *connection) set(cc *cameraConn, s state) {
 
 // show shows the server's state; called with n.mu held.
 func (n *connection) show() {
-	s := serverState{Connection: disconnected, Connecting: n.attempt != nil}
+	s := serverState{Connection: disconnected, Connecting: len(n.attempts) > 0}
 	if n.connected {
 		s.Connection = connected
 	}

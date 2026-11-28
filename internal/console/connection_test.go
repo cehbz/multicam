@@ -265,7 +265,6 @@ func TestSavedConnectedStartsConnected(t *testing.T) {
 
 func TestSavedConnectedWithNoCameraAnsweringStaysConnected(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		body, _, bl := linked("body")
 		bl.errs = []error{errors.New("cam2: not joined to DIRECT-x within 15s")}
 		state := saved(t, true)
@@ -355,7 +354,6 @@ func TestConnectGivesEachCameraOneTry(t *testing.T) {
 
 func TestConnectWithNoCameraAnsweringStaysConnected(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		a, _, al := linked("a")
 		al.errs = []error{errors.New("wlan1: not joined to DIRECT-a within 15s")}
 		b, bf := fed("b")
@@ -412,7 +410,6 @@ func TestConnectRetriesOnlyTheCamerasNotUp(t *testing.T) {
 
 func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		hold := make(chan struct{})
 		a, af, al := linked("a")
 		al.hold = hold
@@ -444,7 +441,6 @@ func TestAConnectDuringAConnectGivesNoSecondTry(t *testing.T) {
 
 func TestEachConnectTriesTheCamerasDownWhileAnotherWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		phone, pf := fed("phone")
 		phone.Precondition = newAwaited("Blackmagic Camera") // never holds
 		body, bf, bl := linked("body")
@@ -475,7 +471,6 @@ func TestEachConnectTriesTheCamerasDownWhileAnotherWaits(t *testing.T) {
 
 func TestATryWaitsForItsCamerasFirstReadWhileItsLinkHolds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		body, bf, bl := linked("body")
 		bf.failWatch(errors.New("getEvent: context deadline exceeded"))
 		console := New(t.Context(), []Named{body}, saved(t, false))
@@ -510,7 +505,6 @@ func TestATryWaitsForItsCamerasFirstReadWhileItsLinkHolds(t *testing.T) {
 
 func TestALinkLostWhileATryWaitsForItsCameraEndsTheTry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pending(t)
 		body, bf, bl := linked("body")
 		bf.failWatch(errors.New("getEvent: context deadline exceeded"))
 		console := New(t.Context(), []Named{body}, saved(t, false))
