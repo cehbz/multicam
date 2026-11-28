@@ -1380,7 +1380,6 @@ func TestEventsSendTheConnectionAndEveryCamerasStateThenEachChange(t *testing.T)
 var connectedErrorText = regexp.MustCompile(`t\.fault = s\.error \|\|`)
 
 func TestScriptShowsAConnectedCamerasError(t *testing.T) {
-	pending(t)
 	cam, _ := fed("rx100m6")
 	m := script.FindStringSubmatch(get(New(t.Context(), []Named{cam}, saved(t, false)), "/").Body.String())
 	if m == nil {
