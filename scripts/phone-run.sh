@@ -10,7 +10,16 @@
 # Usage: scripts/phone-run.sh [--foreground]
 set -uo pipefail
 
-export ANDROID_SERIAL=8ALY0MYQV
+# The bridge phone is the Pixel 3 XL (crosshatch) on adb; any other phone
+# attached is left alone.
+unset ANDROID_SERIAL
+for s in $(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }'); do
+	if [[ $(adb -s "$s" shell getprop ro.product.device | tr -d '\r') == crosshatch ]]; then
+		export ANDROID_SERIAL=$s
+		break
+	fi
+done
+[[ -n ${ANDROID_SERIAL:-} ]] || { echo "no Pixel 3 XL (crosshatch) on adb" >&2; exit 1; }
 repo=$(cd "$(dirname "$0")/.." && pwd)
 bin=$repo/bin/multicam-android
 remote=/data/local/tmp/multicam
