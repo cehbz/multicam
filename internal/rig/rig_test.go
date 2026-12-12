@@ -124,6 +124,9 @@ const (
 	phoneConfig   = "../../multicam.phone.toml"
 )
 
+// exampleBlackmagicID is the example config's placeholder for a phone's Blackmagic Camera ID.
+const exampleBlackmagicID = "0123456789abcdef0123456789abcdef"
+
 // exampleCameras are the example config's cameras.
 var exampleCameras = []camera{
 	{"rx10m4", func() sonyBody {
@@ -137,7 +140,7 @@ var exampleCameras = []camera{
 		b.ClipLimit = 28 * time.Minute
 		return b
 	}()},
-	{"pixel9", blackmagicPhone{ID: "0123456789abcdef0123456789abcdef", Interface: "wlan0"}},
+	{"pixel9", blackmagicPhone{ID: exampleBlackmagicID, Interface: "wlan0"}},
 }
 
 func TestExampleConfig(t *testing.T) {
@@ -163,7 +166,7 @@ func TestExampleConfig(t *testing.T) {
 
 // The phone's config, which is not checked in, is the example with the
 // bodies' credentials.
-func TestPhoneConfigIsTheExampleWithCredentials(t *testing.T) {
+func TestPhoneConfigIsTheExampleWithCredentialsAndCameraIDs(t *testing.T) {
 	text, err := os.ReadFile(phoneConfig)
 	if errors.Is(err, os.ErrNotExist) {
 		t.Skip("no phone config")
@@ -184,6 +187,13 @@ func TestPhoneConfigIsTheExampleWithCredentials(t *testing.T) {
 			b.Network, b.Password = "", ""
 			c.Kind = b
 		}
+		if p, ok := c.Kind.(blackmagicPhone); ok {
+			if p.ID == "" || p.ID == exampleBlackmagicID {
+				t.Errorf("camera %s: placeholder id", c.Name)
+			}
+			p.ID = ""
+			c.Kind = p
+		}
 		cameras = append(cameras, c)
 	}
 	var want []camera
@@ -191,6 +201,10 @@ func TestPhoneConfigIsTheExampleWithCredentials(t *testing.T) {
 		if b, ok := c.Kind.(sonyBody); ok {
 			b.Network, b.Password = "", ""
 			c.Kind = b
+		}
+		if p, ok := c.Kind.(blackmagicPhone); ok {
+			p.ID = ""
+			c.Kind = p
 		}
 		want = append(want, c)
 	}

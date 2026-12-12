@@ -25,7 +25,7 @@ It starts and stops recording and shows the pictures; exposure, focus and zoom a
 ## More
 
 - Design: [DESIGN.md](DESIGN.md)
-- Config: copy [multicam.example.toml](multicam.example.toml) to `multicam.phone.toml` (not checked in) and fill in each Sony body's network and password
+- Config: copy [multicam.example.toml](multicam.example.toml) to `multicam.phone.toml` (not checked in) and fill in each Sony body's network and password, and the phone's Blackmagic Camera ID
 - Run: `multicam [config.toml]` (default `multicam.toml` in the working directory); the console is at `http://localhost:8080/`
 - Build for the phone: `CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build ./cmd/multicam`
 - Deploy to the phone over adb: `scripts/phone-run.sh [--foreground]`
