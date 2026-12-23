@@ -11,10 +11,22 @@ Design and findings: KB node `projects/multicam.md`.
   signal; whether it stays on after a heat stop. Then heat resume: after
   a heat stop the body is resumed after a cool-down predicted from past
   cycles and the room's temperature (decisions in the KB node); whether
-  the Pixel 3 XL can give the room's temperature.
+  the Pixel 3 XL can give the room's temperature. First, a way to record
+  the warnings without `heatlog`, the suspect in `getEvent`'s `camera
+  error 1` (KB, Sony Camera Remote API).
 - [3 med, rated 2026-12-23] Two-hour soak with all three cameras on their session power: link
   drops, heat, and whether the RX10M4 ends a clip before its 28m limit
   at the rig's 28-30 °C.
+- [3 sm, rated 2026-12-23] Find what causes the brief drops of the Sony bodies during a long run
+  (KB observation log, 2026-11-28), from the next run's `watch ended`
+  log lines.
+- [3 sm, rated 2026-12-23] Play a streamed picture again when the browser pauses it: the pending
+  test `TestScriptPlaysAPausedStreamAgain`.
+- [3 sm, rated 2026-12-23] Less flicker (approved by the user): a feed counts as stalled after 5 s
+  without a frame, not 2 s, and its last frame stays on screen. A spec
+  change (`DESIGN.md`, Picture).
+- [2 sm, rated 2026-12-23] Reload the console page when the server restarts.
+- [2 med, rated 2026-12-23] Let the server see a player frozen in the browser.
 - [3 sm, rated 2026-12-23] Cold-start run of the rig: the Pixel 3 XL rebooted and unlocked once,
   the Sony bodies off, the Pixel 9 locked with Blackmagic Camera closed;
   then open the app, turn everything on and Connect. Check that the
