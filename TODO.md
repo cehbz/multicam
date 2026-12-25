@@ -22,11 +22,23 @@ Design and findings: KB node `projects/multicam.md`.
   log lines.
 - [3 sm, rated 2026-12-23] Play a streamed picture again when the browser pauses it: the pending
   test `TestScriptPlaysAPausedStreamAgain`.
+  In `streamed()` (`internal/console/page.html`), `video.onpause` plays it
+  again and is cleared with `null`, and a `visibilitychange` listener
+  plays a paused one.
 - [3 sm, rated 2026-12-23] Less flicker (approved by the user): a feed counts as stalled after 5 s
   without a frame, not 2 s, and its last frame stays on screen. A spec
   change (`DESIGN.md`, Picture).
 - [2 sm, rated 2026-12-23] Reload the console page when the server restarts.
 - [2 med, rated 2026-12-23] Let the server see a player frozen in the browser.
+- [2 sm, rated 2026-12-25] Find why the RX100M6's liveview pauses.
+- [2 med, rated 2026-12-25] Keep the Mac's adb server from running on after a deploy (KB
+  observation log, 2026-11-28). Leads: which devices it polls, whether a
+  newer platform-tools skips them, and whether what starts the server
+  stops it.
+- [1 sm, rated 2026-12-25] Write to the KB what the two-hour rerun showed of the phones: the Pixel 9
+  links at 480 Mb/s on the Dell's port, and the bridge's gotchas
+  (`~/.claude/handoffs/*-multicam-handoff-after-rerun.md`, KB updates
+  owed).
 - [3 sm, rated 2026-12-23] Cold-start run of the rig: the Pixel 3 XL rebooted and unlocked once,
   the Sony bodies off, the Pixel 9 locked with Blackmagic Camera closed;
   then open the app, turn everything on and Connect. Check that the
