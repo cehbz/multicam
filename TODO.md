@@ -11,7 +11,8 @@ Design and findings: KB node `projects/multicam.md`.
   signal; whether it stays on after a heat stop. Then heat resume: after
   a heat stop the body is resumed after a cool-down predicted from past
   cycles and the room's temperature (decisions in the KB node); whether
-  the Pixel 3 XL can give the room's temperature. First, a way to record
+  the Pixel 3 XL can give the room's temperature (`adb shell dumpsys
+  sensorservice` lists its sensors). First, a way to record
   the warnings without `heatlog`, the suspect in `getEvent`'s `camera
   error 1` (KB, Sony Camera Remote API).
 - [3 med, rated 2026-12-23] Two-hour soak with all three cameras on their session power: link
