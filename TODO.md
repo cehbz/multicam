@@ -93,8 +93,5 @@ Regroup after these. Candidates:
   find out whether the Sony bodies can be made to use a set Wi-Fi channel.
   Measured with both connected: 24.8 and 24.7 fps when both were on
   channel 1, 6.4 and 10.5 fps on channels 1 and 11.
-- [1 sm, rated 2026-12-23] Stream quality for the Pixel 9's picture: the SRT platform's bitrate and
-  size are set by hand on the phone; a test target of 720p30 H.264 at
-  2.5 Mbit/s was agreed and not run.
 - [1 med, rated 2026-12-23] The Pixel 9 as a camera while Blackmagic Camera is not in front: nothing
   is handled.
